@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksSchema, carryOverMetrics, cleanBlocks, emptyBlock, LIMITS, logLines } from "@/lib/blocks";
+import { blocksSchema, carryOverMetrics, cleanBlocks, emptyBlock, LIMITS, logLines, storyChars } from "@/lib/blocks";
 
 describe("cleanBlocks", () => {
   it("빈 블록은 모두 빠진다 (새로 추가만 하고 안 채운 블록)", () => {
@@ -125,5 +125,26 @@ describe("carryOverMetrics (후속 화보)", () => {
   });
   it("비포/애프터가 없으면 빈 배열", () => {
     expect(carryOverMetrics([{ type: "log", text: "a" }])).toEqual([]);
+  });
+});
+
+describe("전체 길이 한도와 DB 크기 제한", () => {
+  it("한도 안의 최악 입력(한글, 줄바꿈 많음)도 DB 제한 200KB 안에 든다", () => {
+    // 한글 3바이트 + 줄바꿈 이스케이프(\n → 2바이트)를 섞어 storyChars 한도까지 채움
+    const chunk = "가\n".repeat(LIMITS.textBody / 2);
+    const blocks = [];
+    let left = LIMITS.storyChars;
+    while (left > 0) {
+      const body = chunk.slice(0, Math.min(left, LIMITS.textBody));
+      blocks.push({ type: "text" as const, title: "", body });
+      left -= body.length;
+    }
+    const cleaned = cleanBlocks(blocks);
+    expect(storyChars(cleaned)).toBeLessThanOrEqual(LIMITS.storyChars);
+    expect(Buffer.byteLength(JSON.stringify(cleaned))).toBeLessThan(200_000);
+  });
+  it("editor 최대치(블록 20개 × 3,000자)는 storyChars 한도로 걸러진다", () => {
+    const blocks = Array.from({ length: 20 }, () => ({ type: "text" as const, title: "", body: "가".repeat(LIMITS.textBody) }));
+    expect(storyChars(cleanBlocks(blocks))).toBeGreaterThan(LIMITS.storyChars);
   });
 });

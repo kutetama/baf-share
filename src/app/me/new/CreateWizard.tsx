@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { cleanBlocks, type Block } from "@/lib/blocks";
+import { cleanBlocks, storyChars, type Block } from "@/lib/blocks";
 import { PHOTO_MAX, SUBTITLE_MAX, TEMPLATES, TEMPLATE_KEYS, THEMES, TITLE_MAX, type Template, type Visibility } from "@/lib/constants";
 import { validateStep } from "@/lib/draft";
 import { prepareImage } from "@/lib/image-file";
@@ -120,7 +120,7 @@ export function CreateWizard({ uid, prev }: { uid: string; prev: WizardPrev }) {
   }
 
   function nextStep() {
-    const e = validateStep({ step, photoCount: ready.length, uploading, pledge, title });
+    const e = validateStep({ step, photoCount: ready.length, uploading, pledge, title, storyChars: storyChars(cleanBlocks(blocks)) });
     if (!e && step === 2 && photos.some((p) => p.status === "error")) {
       setErr("올리지 못한 사진이 있어요. 빼고 다시 진행해 주세요.");
       return;

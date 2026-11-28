@@ -47,7 +47,22 @@ export const LIMITS = {
   textTitle: 40,
   textBody: 3000,
   quote: 140,
+  /** 이야기 전체 글자 수 (DB 의 blocks 크기 제한 200KB 안에 넉넉히 들어가는 값) */
+  storyChars: 15000,
 } as const;
+
+/** 블록 안의 글자 수 합계 (전체 길이 제한용) */
+export function storyChars(blocks: Block[]): number {
+  let n = 0;
+  for (const b of blocks) {
+    if (b.type === "metrics") for (const r of b.rows) n += r.label.length + r.before.length + r.after.length;
+    else if (b.type === "qa") for (const x of b.items) n += x.q.length + x.a.length;
+    else if (b.type === "log") n += b.text.length;
+    else if (b.type === "text") n += b.title.length + b.body.length;
+    else n += b.body.length;
+  }
+  return n;
+}
 
 export function emptyBlock(type: BlockType): Block {
   switch (type) {

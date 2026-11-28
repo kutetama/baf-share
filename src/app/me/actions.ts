@@ -1,7 +1,8 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { blocksSchema, cleanBlocks } from "@/lib/blocks";
+import { blocksSchema, cleanBlocks, LIMITS, storyChars } from "@/lib/blocks";
+import { STORY_TOO_LONG } from "@/lib/draft";
 import { PERIOD_MAX, PHOTO_MAX, PHOTO_MIN, SUBTITLE_MAX, TEMPLATE_KEYS, TITLE_MAX } from "@/lib/constants";
 import { isUuid, photoPrefix, processOriginal, removePhotoObjects } from "@/lib/photos";
 import { getServerClient, getUserId } from "@/lib/supabase/server";
@@ -91,6 +92,7 @@ export async function createPictorial(input: CreateInput): Promise<Result<{ id: 
   const d = parsed.data;
   const blocks = cleanBlocks(d.blocks);
   if (!blocksSchema.safeParse(blocks).success) return { ok: false, error: "이야기 블록을 확인해 주세요." };
+  if (storyChars(blocks) > LIMITS.storyChars) return { ok: false, error: STORY_TOO_LONG };
 
   const { supabase, uid } = await requireUser();
   if (!uid) return AUTH_ERR;
@@ -118,6 +120,7 @@ export async function createPictorial(input: CreateInput): Promise<Result<{ id: 
   });
   if (error) {
     const key = Object.keys(RPC_ERRORS).find((k) => error.message.includes(k));
+    if (!key && error.code === "23514") return { ok: false, error: STORY_TOO_LONG };
     if (!key) console.error("[createPictorial] rpc failed", error.code, error.message);
     return { ok: false, error: key ? RPC_ERRORS[key] : "화보를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요." };
   }

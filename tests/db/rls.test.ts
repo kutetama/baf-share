@@ -116,6 +116,25 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
         expect(error?.code, JSON.stringify(patch)).toBe("42501");
       }
     });
+    it("만든 뒤 글·블록·템플릿은 못 바꾼다 (편집 화면 전까지)", async () => {
+      for (const patch of [{ title: "바꿈" }, { blocks: [{ type: "quote", body: "x" }] }, { template: "docu" }]) {
+        const { error } = await A.c.from("pictorials").update(patch).eq("id", pid);
+        expect(error?.code, JSON.stringify(patch)).toBe("42501");
+      }
+    });
+    it("사진 행은 만든 뒤 바꾸거나 뺄 수 없다", async () => {
+      const u = await A.c.from("pictorial_photos").update({ position: 5 }).eq("pictorial_id", pid);
+      expect(u.error?.code).toBe("42501");
+      const d = await A.c.from("pictorial_photos").delete().eq("pictorial_id", pid);
+      expect(d.error?.code).toBe("42501");
+    });
+    it("만들어진 화보의 사진 파일은 주인도 덮어쓰거나 지울 수 없다", async () => {
+      const up = await A.c.storage.from("photos").upload(`${prefix}/display.jpg`, jpeg, { contentType: "image/jpeg", upsert: true });
+      expect(up.error).not.toBeNull();
+      await A.c.storage.from("photos").remove([`${prefix}/display.jpg`]);
+      const { data } = await admin.storage.from("photos").list(prefix);
+      expect(data!.map((o) => o.name)).toContain("display.jpg");
+    });
     it("insert 로 verified 나 남의 owner_id 를 넣을 수 없다", async () => {
       const r1 = await A.c.from("pictorials").insert({ title: "x", verified: true });
       expect(r1.error?.code).toBe("42501");
@@ -288,6 +307,18 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
       const s = await anon.storage.from("photos").createSignedUrl(`${prefix}/display.jpg`, 60);
       expect(s.data?.signedUrl ?? null).toBeNull();
       await admin.from("pictorials").update({ hidden: false }).eq("id", pid);
+    });
+    it("승인된 화보에 사진 행이 더해지면 승인이 풀린다 (트리거)", async () => {
+      // 사용자 경로로는 막혀 있지만, 나중 편집 슬라이스·운영 도구가 써도 승인 우회가 안 되게
+      const r = await createPictorial(A);
+      await admin.from("pictorials").update({ visibility: "public" }).eq("id", r.id);
+      await admin.from("pictorials").update({ review: "approved" }).eq("id", r.id);
+      const extra = await uploadPhotos(A, r.id, 1);
+      await admin.from("pictorial_photos").insert({ pictorial_id: r.id, position: 3, storage_path: extra[0].storage_path });
+      expect((await admin.from("pictorials").select("review").eq("id", r.id).single()).data!.review).toBe("pending");
+      await admin.from("pictorials").update({ review: "approved" }).eq("id", r.id);
+      await admin.from("pictorials").update({ title: "바뀐 제목" }).eq("id", r.id);
+      expect((await admin.from("pictorials").select("review").eq("id", r.id).single()).data!.review).toBe("pending");
     });
     it("공개에서 내려도 승인 상태는 유지되고, 반려 후 다시 공개하면 심사 대기", async () => {
       await A.c.from("pictorials").update({ visibility: "private" }).eq("id", pid);

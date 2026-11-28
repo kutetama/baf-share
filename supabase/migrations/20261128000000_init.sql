@@ -81,7 +81,7 @@ create or replace function public.blocks_valid(b jsonb) returns boolean
 language sql immutable as $$
   select jsonb_typeof(b) = 'array'
      and jsonb_array_length(b) <= 30
-     and octet_length(b::text) <= 60000
+     and octet_length(b::text) <= 200000 -- 앱 한도(LIMITS.storyChars) 보다 넉넉하게
      and not exists (
        select 1 from jsonb_array_elements(b) e
        where jsonb_typeof(e) <> 'object'
@@ -121,7 +121,9 @@ alter table public.invite_codes
 -- 공개 범위가 바뀔 때 심사 상태를 맞춘다. (프로토타입 동작과 같음)
 --   * 공개로 바꾸면: 승인된 적 없거나 반려됐으면 심사 대기
 --   * 공개에서 내리면: 심사 대기였으면 취소
--- TODO(콘텐츠 편집 슬라이스): 승인된 화보의 사진·글이 바뀌면 review 를 pending 으로 되돌릴 것.
+--   * 승인된 화보의 글·템플릿이 바뀌면 승인을 풀고 다시 심사 (공개 중이면 pending, 아니면 none)
+--     사진이 바뀌는 경우는 pictorial_photos 트리거가 같은 일을 한다.
+-- 1차 뼈대에는 편집 화면이 없고 사용자 컬럼 권한도 visibility·partner_consent 뿐이지만, 다음 슬라이스용 안전장치로 둔다.
 create or replace function public.pictorials_before_write() returns trigger
 language plpgsql as $$
 begin
@@ -134,6 +136,11 @@ begin
     elsif new.visibility <> 'public' and old.review = 'pending' then
       new.review := 'none';
     end if;
+  end if;
+  if tg_op = 'UPDATE' and old.review = 'approved' and new.review = 'approved'
+     and (new.title, new.subtitle, new.theme, new.period, new.template, new.blocks)
+         is distinct from (old.title, old.subtitle, old.theme, old.period, old.template, old.blocks) then
+    new.review := case when new.visibility = 'public' then 'pending' else 'none' end;
   end if;
   -- 파트너가 없으면 노출 동의는 의미가 없다
   if new.partner_id is null then
@@ -173,6 +180,27 @@ create table public.pictorial_photos (
   created_at timestamptz not null default now(),
   unique (pictorial_id, position) deferrable initially deferred
 );
+
+-- 승인된 화보의 사진이 바뀌면(추가·순서·삭제) 승인을 푼다
+create or replace function public.photos_after_write() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_pid uuid;
+begin
+  if tg_op = 'DELETE' then
+    v_pid := old.pictorial_id;
+  else
+    v_pid := new.pictorial_id;
+  end if;
+  update public.pictorials
+     set review = case when visibility = 'public' then 'pending' else 'none' end
+   where id = v_pid and review = 'approved';
+  return null;
+end $$;
+
+create trigger pictorial_photos_after_write
+  after insert or update or delete on public.pictorial_photos
+  for each row execute function public.photos_after_write();
 
 -- ---------------------------------------------------------------------------
 -- share links (NFR-03)
@@ -287,14 +315,14 @@ grant select on public.partners to anon, authenticated;
 grant select on public.pictorials to anon, authenticated;
 grant insert (id, title, subtitle, theme, period, template, visibility, partner_consent, series_prev_id, blocks)
   on public.pictorials to authenticated;
-grant update (title, subtitle, theme, period, template, visibility, partner_consent, blocks)
-  on public.pictorials to authenticated;
+-- 1차 뼈대에서 만든 뒤 바꿀 수 있는 것은 공개 범위와 파트너 노출 동의뿐.
+-- TODO(콘텐츠 편집 슬라이스): 글·블록 수정 권한은 편집 화면과 함께 연다 (승인 해제는 트리거가 처리).
+grant update (visibility, partner_consent) on public.pictorials to authenticated;
 grant delete on public.pictorials to authenticated;
 
 grant select on public.pictorial_photos to anon, authenticated;
 grant insert (id, pictorial_id, position, storage_path, width, height) on public.pictorial_photos to authenticated;
-grant update (position) on public.pictorial_photos to authenticated;
-grant delete on public.pictorial_photos to authenticated;
+-- 사진 행은 create_pictorial 로만 넣는다. 만든 뒤 바꾸거나 빼는 권한은 아직 없음 (화보 삭제 시 cascade).
 
 -- 공유 링크는 rpc 로만 바꾼다. 주인은 읽기만 (password_hash 는 못 읽는다).
 grant select (id, pictorial_id, token, ttl_days, expires_at, has_password, revoked_at, created_at)
@@ -361,11 +389,6 @@ create policy photos_insert on public.pictorial_photos for insert to authenticat
     and storage_path ~ ('^' || (select auth.uid())::text || '/' || pictorial_id::text
                         || '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
   );
-create policy photos_update on public.pictorial_photos for update to authenticated
-  using (exists (select 1 from public.pictorials p where p.id = pictorial_id and p.owner_id = (select auth.uid())));
-create policy photos_delete on public.pictorial_photos for delete to authenticated
-  using (exists (select 1 from public.pictorials p where p.id = pictorial_id and p.owner_id = (select auth.uid())));
-
 -- share links: 주인만 읽는다
 create policy share_links_select on public.share_links for select to authenticated
   using (exists (select 1 from public.pictorials p where p.id = pictorial_id and p.owner_id = (select auth.uid())));
@@ -669,10 +692,25 @@ end $$;
 
 create policy photos_owner_insert on storage.objects for insert to authenticated
   with check (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+-- 이미 만들어진 화보의 사진 파일은 덮어쓰거나 지울 수 없다 (승인 뒤 바꿔치기 방지).
+-- 덮어쓰기·지우기는 만들기 전(초안) 또는 화보 행을 지운 뒤에만 된다.
+create or replace function public.photo_object_locked(p_name text) returns boolean
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  parts text[] := string_to_array(p_name, '/');
+begin
+  if coalesce(parts[2], '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return false;
+  end if;
+  return exists (select 1 from public.pictorials where id = parts[2]::uuid);
+end $$;
+
 create policy photos_owner_update on storage.objects for update to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text
+         and not public.photo_object_locked(name));
 create policy photos_owner_delete on storage.objects for delete to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text
+         and not public.photo_object_locked(name));
 -- 읽기(=서명 URL 만들기): 주인은 자기 폴더, 그 외에는 공개 화보의 축소본만.
 -- 링크 공유본은 토큰 검증 뒤 서버가 service role 로 축소본만 서명한다 (src/lib/photos.ts).
 create policy photos_select on storage.objects for select to anon, authenticated
