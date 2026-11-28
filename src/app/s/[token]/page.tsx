@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { ReaderEnd } from "@/components/ReaderEnd";
 import { Shell } from "@/components/Shell";
+import { ToastProvider } from "@/components/Toast";
 import { Viewer } from "@/components/Viewer";
 import { parseBlocks } from "@/lib/blocks";
-import type { Template } from "@/lib/constants";
+import type { CheerKind, Template } from "@/lib/constants";
 import { signPhotoUrls } from "@/lib/photos";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getServerClient } from "@/lib/supabase/server";
 import type { ViewerModel } from "@/lib/viewer-model";
+import { validVoter, VOTER_COOKIE } from "@/lib/voter";
 import { linkCookieName } from "./cookie";
 import { PasswordForm } from "./PasswordForm";
 
@@ -19,7 +22,7 @@ type Resolved =
       status: "ok";
       pictorial: { id: string; title: string; subtitle: string; period: string; template: Template; verified: boolean; blocks: unknown };
       author: string | null;
-      partner: { name: string; area: string; price_range: string } | null;
+      partner: { slug: string; name: string; area: string; price_range: string } | null;
       photos: { id: string; storage_path: string; width: number | null; height: number | null }[];
     };
 
@@ -57,8 +60,15 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
   }
 
   // 토큰을 검증했으니 서버가 축소본만 서명한다 (원본은 서명하지 않음)
-  const urls = await signPhotoUrls(getAdminClient(), r.photos.map((x) => x.storage_path), "display");
+  const voter = validVoter(jar.get(VOTER_COOKIE)?.value);
+  const access = { p_pictorial: r.pictorial.id, p_voter: voter, p_token: token, p_password: password };
+  const [urls, , mine] = await Promise.all([
+    signPhotoUrls(getAdminClient(), r.photos.map((x) => x.storage_path), "display"),
+    supabase.rpc("record_view", access),
+    supabase.rpc("my_cheers", access),
+  ]);
   const model: ViewerModel = {
+    id: r.pictorial.id,
     title: r.pictorial.title,
     subtitle: r.pictorial.subtitle,
     period: r.pictorial.period,
@@ -67,7 +77,7 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
     author: r.author || "익명",
     blocks: parseBlocks(r.pictorial.blocks),
     photos: r.photos.map((x, i) => ({ url: urls[i], width: x.width, height: x.height })),
-    partner: r.partner ? { name: r.partner.name, area: r.partner.area, priceRange: r.partner.price_range } : null,
+    partner: r.partner ? { slug: r.partner.slug, name: r.partner.name, area: r.partner.area, priceRange: r.partner.price_range } : null,
     series: { prev: null, next: null },
   };
 
@@ -79,7 +89,14 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
         </div>
       </div>
       {/* TODO(출시 전, NFR-02): 열람자 식별 워터마크 */}
-      <Viewer model={model} mode="link" />
+      <ToastProvider>
+        {/* 링크 공유본은 둘러보기에 없으므로 신고 대신 화보 주인에게 직접 알리는 게 맞다. 신고는 공개 화보에만. */}
+        <Viewer
+          model={model}
+          mode="link"
+          end={<ReaderEnd pictorialId={r.pictorial.id} token={token} initial={(mine.data ?? []) as CheerKind[]} canReport={false} />}
+        />
+      </ToastProvider>
     </Shell>
   );
 }

@@ -90,7 +90,6 @@ export function ManagePanel({ p, partnerName, link, revokedCount }: Props) {
         {vis !== "public" && p.review === "approved" && (
           <p className="small muted">승인받은 내용 그대로라 다시 공개하면 심사 없이 바로 노출돼요.</p>
         )}
-        {/* TODO(운영 슬라이스, FR-05): 심사 승인·반려는 운영자 화면에서. 지금은 SQL 로만 승인 가능 (README 참고) */}
 
         {vis === "link" && link && p.visibility === "link" && (
           <div className="rcard">

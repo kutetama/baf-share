@@ -1,13 +1,29 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { VOTER_COOKIE, VOTER_MAX_AGE, validVoter } from "@/lib/voter";
 
 // 요청마다 Supabase 세션을 갱신해 쿠키에 다시 쓴다.
 // 접근 제어는 여기서 하지 않는다. 각 페이지·액션이 getUserId() 와 RLS 로 직접 확인한다.
 export async function proxy(request: NextRequest) {
+  // 익명 독자 키 (응원·조회 중복 방지). 없으면 만들어 이번 요청에도 바로 보이게 한다.
+  const newVoter = validVoter(request.cookies.get(VOTER_COOKIE)?.value) ? null : crypto.randomUUID();
+  if (newVoter) request.cookies.set(VOTER_COOKIE, newVoter);
+  const withVoter = (res: NextResponse) => {
+    if (newVoter)
+      res.cookies.set(VOTER_COOKIE, newVoter, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: VOTER_MAX_AGE,
+      });
+    return res;
+  };
+
   let response = NextResponse.next({ request });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return response;
+  if (!url || !key) return withVoter(response);
 
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -23,7 +39,7 @@ export async function proxy(request: NextRequest) {
     },
   });
   await supabase.auth.getClaims();
-  return response;
+  return withVoter(response);
 }
 
 export const config = {

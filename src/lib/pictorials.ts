@@ -23,12 +23,33 @@ export type PictorialRow = {
   series_prev_id: string | null;
   blocks: unknown;
   created_at: string;
+  content_hash: string;
+  editor_pick: boolean;
 };
+
+export const isPublicRow = (p: Pick<PictorialRow, "visibility" | "review" | "hidden">) =>
+  p.visibility === "public" && p.review === "approved" && !p.hidden;
+
+export type CheerCounts = { steady: number; inspired: number; support: number };
+export type PictorialStats = { views: number; cheers: CheerCounts };
+
+/** FR-16: 내 화보별 조회·응원 수 (주인에게만). id → 통계 */
+export async function getMyStats(supabase: ServerClient): Promise<Map<string, PictorialStats>> {
+  const { data, error } = await supabase.rpc("my_pictorial_stats");
+  if (error) throw error;
+  const rows = (data ?? []) as { pictorial_id: string; views: number; steady: number; inspired: number; support: number }[];
+  return new Map(
+    rows.map((r) => [
+      r.pictorial_id,
+      { views: Number(r.views), cheers: { steady: Number(r.steady), inspired: Number(r.inspired), support: Number(r.support) } },
+    ]),
+  );
+}
 
 export type PhotoRow = { id: string; position: number; storage_path: string; width: number | null; height: number | null };
 
 const PICTORIAL_COLS =
-  "id, owner_id, title, subtitle, theme, period, template, visibility, review, reject_reason, hidden, partner_id, verified, partner_consent, series_prev_id, blocks, created_at";
+  "id, owner_id, title, subtitle, theme, period, template, visibility, review, reject_reason, hidden, partner_id, verified, partner_consent, series_prev_id, blocks, created_at, content_hash, editor_pick";
 
 export async function listMyPictorials(supabase: ServerClient, uid: string) {
   const { data, error } = await supabase
@@ -87,7 +108,7 @@ export async function buildViewerModel(supabase: ServerClient, p: PictorialRow):
     getPhotos(supabase, p.id),
     supabase.from("profiles").select("display_name").eq("id", p.owner_id).maybeSingle(),
     p.partner_id
-      ? supabase.from("partners").select("name, area, price_range").eq("id", p.partner_id).maybeSingle()
+      ? supabase.from("partners").select("slug, name, area, price_range").eq("id", p.partner_id).maybeSingle()
       : Promise.resolve({ data: null }),
     p.series_prev_id
       ? supabase.from("pictorials").select("id, title").eq("id", p.series_prev_id).maybeSingle()
@@ -95,8 +116,9 @@ export async function buildViewerModel(supabase: ServerClient, p: PictorialRow):
     supabase.from("pictorials").select("id, title").eq("series_prev_id", p.id).order("created_at").limit(1).maybeSingle(),
   ]);
   const urls = await signPhotoUrls(supabase, photos.map((x) => x.storage_path), "display");
-  const pt = partner.data as { name: string; area: string; price_range: string } | null;
+  const pt = partner.data as { slug: string; name: string; area: string; price_range: string } | null;
   return {
+    id: p.id,
     title: p.title,
     subtitle: p.subtitle,
     period: p.period,
@@ -105,7 +127,7 @@ export async function buildViewerModel(supabase: ServerClient, p: PictorialRow):
     author: (author.data as { display_name: string } | null)?.display_name || "익명",
     blocks: parseBlocks(p.blocks),
     photos: photos.map((x, i) => ({ url: urls[i], width: x.width, height: x.height })),
-    partner: pt ? { name: pt.name, area: pt.area, priceRange: pt.price_range } : null,
+    partner: pt ? { slug: pt.slug, name: pt.name, area: pt.area, priceRange: pt.price_range } : null,
     series: {
       prev: (prev.data as { id: string; title: string } | null) ?? null,
       next: (next.data as { id: string; title: string } | null) ?? null,

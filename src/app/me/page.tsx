@@ -4,7 +4,7 @@ import { Shell } from "@/components/Shell";
 import { StatusPill } from "@/components/StatusPill";
 import { TEMPLATES } from "@/lib/constants";
 import { fmtDay } from "@/lib/format";
-import { listMyPictorials } from "@/lib/pictorials";
+import { getMyStats, listMyPictorials } from "@/lib/pictorials";
 import { getServerClient, getUserId } from "@/lib/supabase/server";
 
 
@@ -13,11 +13,13 @@ export default async function MinePage({ searchParams }: { searchParams: Promise
   const supabase = await getServerClient();
   const uid = await getUserId(supabase);
   if (!uid) redirect("/login?next=/me");
-  const mine = await listMyPictorials(supabase, uid);
-  const count = (v: string) => mine.filter((p) => p.visibility === v).length;
+  const [mine, stats] = await Promise.all([listMyPictorials(supabase, uid), getMyStats(supabase)]);
+  const all = [...stats.values()];
+  const views = all.reduce((a, s) => a + s.views, 0);
+  const cheers = all.reduce((a, s) => a + s.cheers.steady + s.cheers.inspired + s.cheers.support, 0);
 
   return (
-    <Shell>
+    <Shell tab="mine">
       {deleted === "partial" && (
         <p className="err" role="alert">
           화보를 지웠어요. 다만 사진 파일 일부를 저장소에서 지우지 못했어요. 화면에는 나오지 않으며 정리 작업에서 지울 예정이에요.
@@ -41,15 +43,15 @@ export default async function MinePage({ searchParams }: { searchParams: Promise
             <span>화보</span>
           </div>
           <div className="stat">
-            <b>{count("link")}</b>
-            <span>링크 공유</span>
+            <b>{views}</b>
+            <span>조회</span>
           </div>
           <div className="stat">
-            <b>{count("public")}</b>
-            <span>공개 신청·공개</span>
+            <b>{cheers}</b>
+            <span>받은 응원</span>
           </div>
         </div>
-        {/* TODO(공급자 통계 슬라이스, FR-16): 조회·응원 수 (나에게만) */}
+        <p className="small muted">조회와 응원 수는 나에게만 보여요. 다른 사람과 숫자를 비교하지 않도록 공개하지 않아요.</p>
       </section>
       <section>
         {mine.length ? (
