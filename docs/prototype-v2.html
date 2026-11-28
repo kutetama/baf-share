@@ -1,0 +1,832 @@
+<title>바프공유 프로토타입</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Gowun+Batang:wght@400;700&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* Layout: 모바일 앱 한 열(최대 480px) + 하단 역할 탭. 화보는 가로로 넘기는 4:5 잡지 페이지 */
+:root{
+  --paper:#F0F2EE; --surface:#FFFFFF; --ink:#141817; --muted:#5A645F; --line:#D6DBD5;
+  --accent:#0E6B57; --accent-ink:#FFFFFF; --soft:#E0EDE7;
+  --warn:#9A4F0E; --warn-soft:#F6E8D8; --danger:#AE2A21; --danger-soft:#F7E2DF; --ok:#1C6F3E; --ok-soft:#DDEFE3;
+  --on-photo:#FFFFFF; --stage:#0E1110;
+  --f-display:"Archivo","IBM Plex Sans KR",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --f-serif:"Gowun Batang","Noto Serif KR","AppleMyungjo","Batang",serif;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#101312; --surface:#191D1B; --ink:#ECEFEB; --muted:#9BA49F; --line:#2B322E;
+    --accent:#45B897; --accent-ink:#05241C; --soft:#16302A;
+    --warn:#E6A35C; --warn-soft:#3A2A18; --danger:#F08C82; --danger-soft:#3D1F1C; --ok:#62C98E; --ok-soft:#173424;
+    --stage:#000000; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#101312; --surface:#191D1B; --ink:#ECEFEB; --muted:#9BA49F; --line:#2B322E;
+  --accent:#45B897; --accent-ink:#05241C; --soft:#16302A;
+  --warn:#E6A35C; --warn-soft:#3A2A18; --danger:#F08C82; --danger-soft:#3D1F1C; --ok:#62C98E; --ok-soft:#173424;
+  --stage:#000000; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--paper)}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{max-width:480px;margin:0 auto;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+
+/* top bar */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--paper);display:flex;align-items:center;gap:10px;padding-block:12px;border-bottom:1px solid var(--line)}
+.brand{font-family:var(--f-display);font-weight:900;font-size:22px;letter-spacing:-.01em;font-stretch:75%;font-variation-settings:"wdth" 75}
+.brand small{font-family:var(--f-body);font-weight:500;font-size:11px;color:var(--muted);letter-spacing:.04em;margin-left:6px}
+.top .ttl{font-weight:700;font-size:16px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .spacer{flex:1}
+.role{font-size:11px;letter-spacing:.06em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+.iconbtn{border:0;background:transparent;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--muted)}
+.iconbtn:hover{background:var(--soft);color:var(--ink)}
+
+.main{display:flex;flex-direction:column;gap:28px;padding-block:20px}
+section{display:flex;flex-direction:column;gap:12px;min-width:0}
+h1,h2,h3{margin:0;text-wrap:balance;line-height:1.25}
+h1{font-size:24px}
+.h2{font-size:17px;font-weight:700}
+p{margin:0}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.note{font-size:13px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.banner{font-size:13px;background:var(--soft);border-radius:var(--r);padding:10px 12px;display:flex;gap:10px;align-items:flex-start}
+.banner b{color:var(--accent)}
+.banner button{margin-left:auto;flex:none}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 14px;font-weight:500;cursor:pointer;text-decoration:none;min-height:42px}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.danger{color:var(--danger);border-color:var(--danger)}
+.btn.sm{min-height:32px;padding:5px 10px;font-size:13px;border-radius:8px}
+.btn.block{width:100%}
+.btn[disabled]{opacity:.45;cursor:not-allowed;filter:none}
+.linkbtn{border:0;background:none;padding:0;color:var(--accent);font-weight:500;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row.between{justify-content:space-between}
+.stack{display:flex;flex-direction:column;gap:10px}
+
+/* chips & pills */
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+.chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;border-radius:999px;padding:2px 9px;background:var(--soft);color:var(--ink);white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.danger{background:var(--danger-soft);color:var(--danger)}
+.pill.line{background:transparent;border:1px solid var(--line);color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;letter-spacing:.02em;border-radius:6px;padding:3px 7px;background:var(--accent);color:var(--accent-ink)}
+.badge svg{width:11px;height:11px}
+
+/* photos */
+.photo{display:block;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none}
+.ph{position:relative;background:
+  radial-gradient(circle at var(--x) 23%, rgb(255 255 255 / .24) 0 6.5%, transparent 7.2%),
+  radial-gradient(ellipse 19% 34% at var(--x) 59%, rgb(255 255 255 / .2), transparent 74%),
+  linear-gradient(165deg,var(--a),var(--b))}
+.ph::after{content:"";position:absolute;inset:0;opacity:.22;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E")}
+.thumb{position:relative;aspect-ratio:4/5;border-radius:10px;overflow:hidden;max-width:100%;background:var(--line)}
+.thumb .badge{position:absolute;left:8px;top:8px}
+
+/* cards & grid */
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px}
+.card{border:0;background:none;padding:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-width:0}
+.card .t{font-weight:700;font-size:14px;line-height:1.35}
+.card .m{font-size:12px;color:var(--muted)}
+.picks{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+.pick{flex:0 0 86%;scroll-snap-align:start;position:relative;border:0;padding:0;border-radius:16px;overflow:hidden;cursor:pointer;aspect-ratio:4/5;text-align:left;max-width:100%}
+.pick .ov{position:absolute;inset:auto 0 0 0;padding:18px 16px;background:linear-gradient(transparent,rgb(0 0 0 / .62));color:var(--on-photo);display:flex;flex-direction:column;gap:4px}
+.pick .ov h3{font-family:var(--f-serif);font-size:24px;font-weight:700}
+.pick .ov p{font-size:13px;opacity:.9}
+.pick .badge{position:absolute;left:12px;top:12px}
+.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:var(--r);font-size:14px}
+
+.list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:hidden}
+.li{display:flex;gap:12px;align-items:center;padding:12px;border:0;border-top:1px solid var(--line);background:none;text-align:left;width:100%;cursor:pointer;min-width:0}
+.li:first-child{border-top:0}
+.li .thumb{width:58px;flex:none;border-radius:8px}
+.li .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.li .body .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li.static{cursor:default}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;margin:0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.stat b{font-family:var(--f-display);font-size:22px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--muted)}
+
+/* forms */
+.field{display:flex;flex-direction:column;gap:6px}
+.field>span{font-size:13px;font-weight:500}
+.field small{color:var(--muted);font-size:12px}
+input[type=text],input[type=tel],input[type=email],input[type=password],select,textarea{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;min-height:42px}
+textarea{min-height:84px;resize:vertical}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:14px;cursor:pointer}
+.check input{width:18px;height:18px;margin-top:2px;accent-color:var(--accent);flex:none}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;border-left:1px solid var(--line);background:none;padding:9px 4px;font-size:13px;cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button.on{background:var(--ink);color:var(--paper);font-weight:700}
+.opt{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:12px;cursor:pointer;text-align:left;width:100%}
+.opt.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.opt .dot{width:18px;height:18px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:2px}
+.opt.on .dot{border-color:var(--accent);background:radial-gradient(circle,var(--accent) 0 40%,transparent 45%)}
+.opt b{display:block}
+.opt span{font-size:13px;color:var(--muted)}
+.err{color:var(--danger);font-size:13px;font-weight:500}
+.okmsg{color:var(--ok);font-size:13px;font-weight:500}
+.switch{position:relative;width:44px;height:26px;flex:none}
+.switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.switch i{position:absolute;inset:0;border-radius:999px;background:var(--line);transition:background .15s}
+.switch i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--surface);transition:transform .15s}
+.switch input:checked+i{background:var(--accent)}
+.switch input:checked+i::after{transform:translateX(18px)}
+.switch input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
+
+/* wizard */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.steps div{height:4px;border-radius:2px;background:var(--line)}
+.steps div.on{background:var(--accent)}
+.tpls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tpl{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:8px;cursor:pointer;display:flex;flex-direction:column;gap:8px;text-align:left;min-width:0}
+.tpl.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.tpl .mini{aspect-ratio:4/5;border-radius:6px;overflow:hidden;position:relative}
+.tpl b{font-size:13px}
+.tpl span{font-size:11px;color:var(--muted);line-height:1.4}
+.mini .mt{position:absolute;left:6px;top:4px;font-family:var(--f-display);font-weight:900;font-size:20px;color:var(--on-photo);font-stretch:62%;font-variation-settings:"wdth" 62}
+.mini.gal{background:var(--paper);padding:10%}
+.mini.gal .ph{height:78%;border-radius:2px}
+.mini.doc{background:var(--paper);padding:10%;display:flex;flex-direction:column;gap:6%}
+.mini.doc i{display:block;height:6%;background:var(--ink);border-radius:2px;width:80%}
+.mini.doc i+i{width:55%;opacity:.4}
+.mini.doc .ph{height:38%;border-radius:2px;margin-top:auto}
+.uploads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.up{position:relative;aspect-ratio:4/5;border-radius:8px;overflow:hidden}
+.up .n{position:absolute;left:4px;top:4px;font-size:11px;font-weight:700;background:rgb(0 0 0 / .55);color:var(--on-photo);border-radius:4px;padding:0 5px;font-variant-numeric:tabular-nums}
+.up .ctl{position:absolute;inset:auto 0 0 0;display:flex;justify-content:space-between;background:rgb(0 0 0 / .5)}
+.up .ctl button{border:0;background:none;color:var(--on-photo);font-size:13px;padding:4px 6px;cursor:pointer}
+.up.cover::after{content:"커버";position:absolute;right:4px;top:4px;font-size:10px;font-weight:700;background:var(--accent);color:var(--accent-ink);border-radius:4px;padding:0 5px}
+.filebtn{position:relative;overflow:hidden}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.mrow{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:6px;align-items:center}
+.mrow input{min-width:0}
+.addblocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.iconbtn[disabled]{opacity:.3;cursor:default}
+.prose{font-family:var(--f-serif);font-size:17px;line-height:1.75;display:flex;flex-direction:column;gap:10px}
+.story.quote{justify-content:center}
+.story.quote blockquote{margin:0;font-family:var(--f-serif);font-size:clamp(24px,7vw,32px);font-weight:700;line-height:1.45;text-wrap:balance}
+.qa-item{border:1px solid var(--line);border-radius:var(--r);padding:10px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
+
+/* viewer */
+.viewer{display:flex;flex-direction:column;gap:10px;user-select:none;-webkit-touch-callout:none}
+.pages{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:14px;background:var(--stage);scrollbar-width:none}
+.pages::-webkit-scrollbar{display:none}
+.pg{flex:0 0 100%;aspect-ratio:4/5;scroll-snap-align:start;position:relative;overflow:hidden;max-width:100%}
+.pg .pno{position:absolute;right:12px;bottom:10px;font-family:var(--f-display);font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--on-photo);opacity:.8;font-variant-numeric:tabular-nums}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pager span{font-family:var(--f-display);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.06em;font-size:13px}
+.mast{position:absolute;left:14px;top:6px;font-family:var(--f-display);font-weight:900;font-size:clamp(70px,24vw,120px);line-height:.86;letter-spacing:-.015em;color:var(--on-photo);font-stretch:62%;font-variation-settings:"wdth" 62;mix-blend-mode:screen;opacity:.94}
+.vol{position:absolute;right:14px;top:16px;text-align:right;font-family:var(--f-display);font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--on-photo);line-height:1.5}
+.cover-text{position:absolute;inset:auto 0 0 0;padding:20px 18px 22px;background:linear-gradient(transparent,rgb(0 0 0 / .6));color:var(--on-photo);display:flex;flex-direction:column;gap:6px}
+.cover-text h1{font-family:var(--f-serif);font-size:clamp(26px,8vw,36px);font-weight:700;line-height:1.2}
+.cover-text p{font-size:13px;opacity:.92}
+.cover-text .badge{align-self:flex-start}
+.t-gallery{background:var(--surface);color:var(--ink);padding:8% 8% 6%;display:flex;flex-direction:column;gap:12px}
+.t-gallery .frame{flex:1;min-height:0;overflow:hidden}
+.t-gallery h1{font-size:22px;font-weight:700}
+.t-gallery .cap{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);align-items:center}
+.t-docu{background:var(--surface);color:var(--ink);padding:9% 8%;display:flex;flex-direction:column;gap:12px}
+.t-docu h1{font-family:var(--f-serif);font-size:clamp(28px,8.5vw,40px);font-weight:700;line-height:1.2}
+.t-docu .strip{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.t-docu .strip>*{aspect-ratio:3/4;border-radius:3px;overflow:hidden}
+.story{background:var(--surface);color:var(--ink);padding:9% 8%;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
+.story h2{font-family:var(--f-serif);font-size:24px;font-weight:700}
+.mtable{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.mtable th{font-size:11px;letter-spacing:.1em;color:var(--muted);text-align:left;font-weight:700;padding:6px 0;border-bottom:1px solid var(--line)}
+.mtable td{padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+.mtable td.big{font-family:var(--f-display);font-size:22px;font-weight:800;color:var(--accent)}
+.bigno{font-family:var(--f-display);font-size:64px;font-weight:900;line-height:.9;font-stretch:70%;font-variation-settings:"wdth" 70;color:var(--accent)}
+.loglist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:0}
+.loglist li{padding:10px 0;border-top:1px solid var(--line);display:flex;gap:12px}
+.loglist li span{font-family:var(--f-display);font-weight:800;color:var(--muted);font-variant-numeric:tabular-nums;width:22px;flex:none}
+.qa dt{font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--accent);margin-top:12px}
+.qa dt:first-child{margin-top:0}
+.qa dd{margin:4px 0 0;font-family:var(--f-serif);font-size:17px;line-height:1.6}
+.endpg{background:var(--surface);color:var(--ink);padding:8%;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
+.cheers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cheer{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 4px;font-size:13px;cursor:pointer}
+.cheer.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.pcard{border:1px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:8px}
+.sheet{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:8px}
+.wm{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.wm span{transform:rotate(-24deg);font-size:12px;letter-spacing:.2em;color:var(--on-photo);opacity:.28;font-weight:700}
+
+/* admin */
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tabs button{flex:none;border:0;background:none;padding:8px 10px;font-size:14px;cursor:pointer;border-bottom:2px solid transparent;color:var(--muted)}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--ink);font-weight:700}
+.rcard{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:10px}
+.rhead{display:flex;gap:12px;align-items:center}
+.rhead .thumb{width:64px;flex:none}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.audit{list-style:none;margin:0;padding:0;font-size:13px}
+.audit li{display:grid;grid-template-columns:92px 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.audit li time{color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* nav */
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom,0px);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.nav .in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+.nav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 10px;text-decoration:none;color:var(--muted);font-size:12px;position:relative}
+.nav a svg{width:22px;height:22px}
+.nav a.on{color:var(--ink);font-weight:700}
+.nav a .n{position:absolute;top:4px;left:calc(50% + 8px);min-width:17px;height:17px;border-radius:9px;background:var(--danger);color:var(--surface);font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(440px,calc(100vw - 32px));box-shadow:0 6px 24px rgb(0 0 0 / .2)}
+@media (max-width:380px){.tpls{grid-template-columns:1fr 1fr}.uploads{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+
+<div class="app" id="app"></div>
+<div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+'use strict';
+const app=document.getElementById('app');
+const toastEl=document.getElementById('toast');
+const TABS=['explore','mine','partner','admin'];
+const TAB_LABEL={explore:'둘러보기',mine:'내 화보',partner:'파트너',admin:'운영'};
+const ROLE={explore:'독자',mine:'공급자',partner:'파트너',admin:'운영자'};
+const GUIDE=['노출은 스포츠웨어·수영복·속옷 수준까지','성적 행위를 연상시키는 포즈·연출 없음','단수·초절식 등 극단 감량을 미화하는 문구 없음','타인과의 비교·순위 없음 (수치는 본인 기록만)','AI로 생성·합성한 몸 사진 아님','업로드 시 본인 서약 확인됨'];
+const REJECT=['노출 수위 기준 초과','극단 감량 미화 문구','AI 합성 의심','기타 가이드라인 위반'];
+const QTEMPL=['시작한 계기는?','가장 힘들었던 순간은?','식단은 어떻게 했나요?','촬영 후 달라진 것은?','다음 목표는?'];
+const THEMES=['40대 이상 도전','출산 후 회복','직장인 루틴','첫 바디프로필'];
+const CHEERS=[['c','꾸준함 인정'],['i','자극받았어요'],['s','끝까지 응원']];
+const REPORT=['내 사진이 무단으로 올라왔어요','미성년자로 보여요','가이드라인 위반이에요'];
+const BLOCKS={metrics:['비포 / 애프터','원하는 기록을 시작과 촬영일로'],log:['운동 기록','루틴, 식단을 한 줄씩'],qa:['인터뷰','질문을 고르거나 직접 만들기'],text:['자유 글','제목과 글을 마음대로'],quote:['한 줄 인용','크게 보여줄 한 문장']};
+const MSUGGEST=['체지방률','체중','플랭크','스쿼트','5km 달리기','수면 시간'];
+const TPL={cover:['매거진 커버','큰 제호 아래 사진과 커버 문구'],gallery:['미니멀 갤러리','여백 있는 액자형, 사진이 주인공'],docu:['다큐 스토리','글이 먼저, 과정과 인터뷰 중심']};
+const TONES=[['#2D4A42','#C8B6A2'],['#3A3247','#D6A78A'],['#1E3A4C','#9DC2BF'],['#4A3929','#E0C49E'],['#2B2C35','#B5B8C9'],['#35483A','#D8CDA6'],['#4B2F35','#D9B3A9'],['#263F3F','#B9CDB4']];
+const CHECK_SVG='<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6.5l2.5 2.5L10 3"/></svg>';
+
+let seed=100;
+const tones=n=>Array.from({length:n},()=>({seed:seed++}));
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const now=()=>{const d=new Date();return `${d.getMonth()+1}월 ${d.getDate()}일 ${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const token=()=>Math.random().toString(36).slice(2,8);
+
+function P(o){const p=Object.assign({owner:'other',visibility:'public',review:'approved',hidden:false,partnerId:null,verified:false,consent:false,metrics:[],log:[],qa:[],period:'',theme:'',subtitle:'',cheers:{c:0,i:0,s:0},views:0,pick:false,template:'cover',seriesPrev:null,link:null,at:'11월 20일',rejectReason:'',extra:[]},o);
+  if(!p.blocks){p.blocks=[];if(p.metrics.length) p.blocks.push({type:'metrics',rows:p.metrics});if(p.log.length) p.blocks.push({type:'log',text:p.log.join('\n')});if(p.qa.length) p.blocks.push({type:'qa',items:p.qa});p.blocks.push(...p.extra);}
+  return p;}
+
+function sample(){
+  seed=100;
+  const partners=[
+    {id:'p1',name:'루멘 스튜디오',type:'바디프로필 스튜디오',area:'서울 성동구 성수동',price:'촬영 35만~55만 원',intro:'자연광 위주로 찍고 보정은 최소한만 합니다. 촬영 후 4주 안에 보정본을 전달해요.',codes:[{code:'LUMEN-7K2Q',used:false},{code:'LUMEN-3HX9',used:true}]},
+    {id:'p2',name:'오프셋 포토',type:'바디프로필 스튜디오',area:'서울 마포구 합정동',price:'촬영 40만~60만 원',intro:'흑백과 필름 톤 전문. 포즈보다 그날의 표정을 남기는 쪽을 좋아합니다.',codes:[{code:'OFFSET-81PD',used:false},{code:'OFFSET-2WQ4',used:true}]},
+    {id:'p3',name:'핏앤로드 PT',type:'헬스장·PT 센터',area:'경기 성남시 분당구',price:'PT 10회 70만 원부터',intro:'체지방보다 체력 기록을 먼저 봅니다. 촬영을 준비하는 회원도 식단을 무리하게 줄이지 않아요.',codes:[{code:'FITROAD-5MZA',used:false},{code:'FITROAD-9JC1',used:true}]}
+  ];
+  const pictorials=[
+    P({id:'a1',ownerName:'지은',title:'마흔하나, 처음 들어본 바벨',subtitle:'20주 동안 숫자 대신 무게를 기록했다',theme:'40대 이상 도전',partnerId:'p1',verified:true,consent:true,template:'cover',photos:tones(8),period:'20주',
+      metrics:[{label:'체지방률',before:'31%',after:'24%'},{label:'바벨 스쿼트',before:'20kg',after:'60kg'},{label:'계단 5층',before:'숨참',after:'한 번에'}],
+      log:['주 4회 근력, 주 2회 걷기','단백질 하루 100g 목표, 탄수화물은 끊지 않음','8주 차 정체기 뒤 기록 기준을 무게로 바꿈'],
+      qa:[{q:'시작한 계기는?',a:'아이가 계단에서 나를 앞질러 뛰어 올라가던 날이요.'},{q:'가장 힘들었던 순간은?',a:'8주 차 정체기. 체중계를 치우고 스쿼트 무게만 적었어요.'},{q:'촬영 후 달라진 것은?',a:'운동이 다이어트가 아니라 하루 일과가 됐어요.'}],
+      cheers:{c:48,i:31,s:22},views:1240,pick:true,at:'11월 18일'}),
+    P({id:'a2',ownerName:'민서',title:'둘째 낳고 14개월',subtitle:'코어부터 다시, 아주 천천히',theme:'출산 후 회복',partnerId:'p3',verified:true,consent:true,template:'docu',photos:tones(6),period:'14개월',
+      metrics:[{label:'플랭크',before:'20초',after:'2분 10초'},{label:'체지방률',before:'34%',after:'27%'}],
+      log:['산후 6개월까지는 호흡과 골반 운동만','주 3회 PT, 아이 낮잠 시간에 홈트','수면이 부족한 주에는 강도를 낮춤'],
+      qa:[{q:'시작한 계기는?',a:'아이를 안고 일어설 때마다 허리가 아팠어요.'},{q:'다음 목표는?',a:'첫째랑 5km 같이 뛰기.'}],extra:[{type:'text',title:'아이 낮잠 시간 40분',body:'하루 중 온전히 내 것인 시간은 아이가 낮잠 자는 40분뿐이었다.\n그 시간을 지키려고 집안일 순서를 통째로 바꿨다.'}],
+      cheers:{c:61,i:40,s:57},views:2210,pick:true,at:'11월 16일'}),
+    P({id:'a3',ownerName:'태훈',title:'야근 끝나고 23시 헬스장',subtitle:'퇴근이 늦어도 30분은 지켰다',theme:'직장인 루틴',partnerId:'p2',verified:true,consent:false,template:'gallery',photos:tones(7),period:'16주',
+      metrics:[{label:'풀업',before:'0개',after:'8개'}],log:['평일 30분 고정, 주말 1시간','회식 다음 날도 걷기만큼은'],qa:[{q:'식단은 어떻게 했나요?',a:'회사 식당 메뉴 그대로, 대신 야식만 끊었어요.'}],extra:[{type:'quote',body:'퇴근 후 30분은 회의가 잡히지 않는 유일한 시간이었다.'}],
+      cheers:{c:22,i:19,s:8},views:640,at:'11월 22일'}),
+    P({id:'a4',ownerName:'수아',title:'숫자 말고 자세부터',subtitle:'첫 바프, 거북목 교정이 진짜 목표였다',theme:'첫 바디프로필',template:'cover',photos:tones(5),period:'12주',
+      metrics:[{label:'벽 서기',before:'1분',after:'5분'}],log:['매일 아침 10분 스트레칭','주 3회 등 운동'],qa:[{q:'시작한 계기는?',a:'사진 속 내 옆모습이 낯설어서요.'}],
+      cheers:{c:15,i:12,s:9},views:410,at:'8월 30일'}),
+    P({id:'a5',ownerName:'정호',title:'쉰둘, 턱걸이 첫 개',subtitle:'무릎 수술 2년 뒤에 시작한 기록',theme:'40대 이상 도전',partnerId:'p1',verified:true,consent:true,template:'docu',photos:tones(6),period:'28주',
+      metrics:[{label:'턱걸이',before:'0개',after:'1개'},{label:'안정 시 심박',before:'78',after:'64'}],log:['재활 운동 12주 후 근력 시작','수영 주 2회 병행'],qa:[{q:'가장 힘들었던 순간은?',a:'첫 턱걸이까지 넉 달. 매일 매달리기만 했어요.'},{q:'촬영 후 달라진 것은?',a:'아들이 운동을 같이 하자고 먼저 말해요.'}],
+      cheers:{c:73,i:52,s:44},views:1880,at:'11월 12일'}),
+    P({id:'a6',ownerName:'수아',title:'3개월 뒤에도',subtitle:'촬영이 끝이 아니었다는 유지 기록',theme:'첫 바디프로필',template:'gallery',photos:tones(4),period:'촬영 후 3개월',seriesPrev:'a4',
+      metrics:[{label:'벽 서기',before:'5분',after:'6분'}],log:['운동 빈도는 주 3회 그대로','촬영 직후 2주는 쉬었다가 복귀'],qa:[{q:'다음 목표는?',a:'1년 뒤에 같은 자리에서 한 번 더.'}],
+      cheers:{c:9,i:6,s:11},views:150,at:'11월 26일'}),
+    P({id:'a7',ownerName:'도윤',title:'16주의 기록',subtitle:'첫 대회 대신 첫 화보',theme:'첫 바디프로필',partnerId:'p2',verified:true,template:'cover',photos:tones(6),period:'16주',review:'pending',
+      metrics:[{label:'체중',before:'78kg',after:'72kg'}],log:['주 5회 분할 운동'],qa:[{q:'식단은 어떻게 했나요?',a:'마지막 주에 물을 끊었어요. 다음엔 안 할 거예요.'}],at:'11월 27일'}),
+    P({id:'a8',ownerName:'익명',title:'여름 전 마지막 컷',subtitle:'',theme:'직장인 루틴',template:'gallery',photos:tones(4),hidden:true,views:88,at:'11월 25일'}),
+    P({id:'m1',owner:'me',ownerName:'나',title:'첫 바프, 서른넷',subtitle:'회사 계단을 걸어 오르기 시작한 날부터',theme:'첫 바디프로필',partnerId:'p1',verified:true,consent:false,template:'cover',photos:tones(7),period:'18주',visibility:'link',review:'none',
+      link:{token:'k3x9q2',exp:'30일',pw:false,revoked:0},
+      metrics:[{label:'체지방률',before:'27%',after:'21%'},{label:'데드리프트',before:'40kg',after:'90kg'}],log:['주 4회 운동, 주말은 등산','저녁 탄수화물 절반'],qa:[{q:'시작한 계기는?',a:'건강검진에서 처음으로 경고를 받았어요.'},{q:'다음 목표는?',a:'내년엔 하프 마라톤.'}],
+      cheers:{c:3,i:5,s:4},views:37,at:'11월 24일'}),
+    P({id:'m2',owner:'me',ownerName:'나',title:'준비 중인 두 번째',subtitle:'',theme:'첫 바디프로필',template:'gallery',photos:tones(4),visibility:'private',review:'none',at:'11월 27일'})
+  ];
+  return {
+    tab:TABS.includes(location.hash.slice(1))?location.hash.slice(1):'explore',
+    stack:[],theme:'전체',adminTab:'review',partnerId:'p1',checks:{},cheered:{},draft:null,err:'',pageIdx:0,
+    reportFor:null,confirmDel:null,bannerOff:false,
+    partners,pictorials,
+    leads:[
+      {id:'l1',partnerId:'p1',from:'a1',name:'김서연',contact:'010-2231-0000',msg:'지은 님 화보 보고 연락드려요. 1월 촬영 가능할까요?',at:'11월 25일 21:04',read:false},
+      {id:'l2',partnerId:'p3',from:null,name:'박진호',contact:'jinho@example.com',msg:'50대도 PT 상담 가능한가요?',at:'11월 26일 09:12',read:false},
+      {id:'l3',partnerId:'p1',from:'a5',name:'이도현',contact:'010-8890-0000',msg:'아버지 선물로 촬영 문의드립니다.',at:'11월 27일 14:30',read:true}
+    ],
+    reports:[{id:'r1',pid:'a8',reason:'내 사진이 무단으로 올라왔어요',at:'11월 27일 23:40',status:'open'}],
+    audit:[
+      {at:'11월 27일 23:40',t:'신고 접수 · 「여름 전 마지막 컷」 즉시 비노출'},
+      {at:'11월 27일 18:02',t:'공개 신청 · 「16주의 기록」 심사 대기'},
+      {at:'11월 26일 10:15',t:'심사 승인 · 「3개월 뒤에도」'},
+      {at:'11월 24일 20:11',t:'공개 범위 변경 · 「첫 바프, 서른넷」 비공개 → 링크 공유'}
+    ]
+  };
+}
+let S=sample();
+
+/* ---------- helpers ---------- */
+const byId=id=>S.pictorials.find(p=>p.id===id);
+const partner=id=>S.partners.find(p=>p.id===id);
+const isPublic=p=>p.visibility==='public'&&p.review==='approved'&&!p.hidden;
+const log=t=>S.audit.unshift({at:now(),t});
+const top=()=>S.stack[S.stack.length-1];
+function push(s){S.stack.push(s);S.pageIdx=0;S.reportFor=null;render();window.scrollTo(0,0);}
+function pop(){S.stack.pop();S.reportFor=null;S.confirmDel=null;render();window.scrollTo(0,0);}
+let toastT;
+function toast(m){toastEl.textContent=m;toastEl.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{toastEl.hidden=true},2800);}
+
+function ph(photo,cls){
+  cls=cls||'';
+  if(!photo) return `<div class="photo ph ${cls}" style="--a:#333;--b:#777;--x:50%"></div>`;
+  if(photo.src) return `<img class="photo ${cls}" src="${photo.src}" alt="" draggable="false">`;
+  const t=TONES[photo.seed%TONES.length];const x=38+(photo.seed*13)%26;
+  return `<div class="photo ph ${cls}" style="--a:${t[0]};--b:${t[1]};--x:${x}%" role="img" aria-label="샘플 사진"></div>`;
+}
+const vBadge=p=>p.verified?`<span class="badge">${CHECK_SVG}실제 촬영 인증</span>`:'';
+function statusPill(p){
+  if(p.hidden) return '<span class="pill danger">신고로 비노출</span>';
+  if(p.visibility==='private') return '<span class="pill line">비공개</span>';
+  if(p.visibility==='link') return '<span class="pill">링크 공유</span>';
+  if(p.review==='pending') return '<span class="pill warn">공개 심사 중</span>';
+  if(p.review==='rejected') return '<span class="pill danger">공개 반려</span>';
+  return '<span class="pill ok">공개 중</span>';
+}
+function card(p){
+  return `<button class="card" data-act="open" data-id="${p.id}">
+    <div class="thumb">${ph(p.photos[0])}${vBadge(p)}</div>
+    <span class="t">${esc(p.title)}</span>
+    <span class="m">${esc(p.ownerName)} · ${esc(p.theme)}</span></button>`;
+}
+
+/* ---------- tab views ---------- */
+function viewExplore(){
+  const vis=S.pictorials.filter(isPublic);
+  const picks=vis.filter(p=>p.pick);
+  const list=(S.theme==='전체'?vis:vis.filter(p=>p.theme===S.theme)).slice().reverse();
+  return `
+  ${S.bannerOff?'':`<div class="banner"><div><b>프로토타입</b> · 샘플 데이터로 움직여요. 새로고침하면 처음 상태로 돌아가요. 아래 탭으로 독자·공급자·파트너·운영자 화면을 오가 보세요.</div><button class="iconbtn" data-act="bannerOff" aria-label="안내 닫기">닫기</button></div>`}
+  <section>
+    <p class="eyebrow">이번 주 에디터 픽</p>
+    ${picks.length?`<div class="picks">${picks.map(p=>`<button class="pick" data-act="open" data-id="${p.id}">${ph(p.photos[0])}${vBadge(p)}
+      <div class="ov"><span class="small">${esc(p.theme)}</span><h3>${esc(p.title)}</h3><p>${esc(p.ownerName)} · ${esc(p.period)}</p></div></button>`).join('')}</div>`:'<div class="empty">운영 탭의 큐레이션에서 에디터 픽을 골라보세요.</div>'}
+  </section>
+  <section>
+    <h2 class="h2">테마 컬렉션</h2>
+    <div class="chips">${['전체',...THEMES].map(t=>`<button class="chip ${S.theme===t?'on':''}" data-act="theme" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    ${list.length?`<div class="grid">${list.map(card).join('')}</div>`:'<div class="empty">이 테마에는 아직 공개된 화보가 없어요.</div>'}
+  </section>
+  <section>
+    <h2 class="h2">파트너 스튜디오·센터</h2>
+    <div class="list">${S.partners.map(pt=>`<button class="li" data-act="partnerPage" data-id="${pt.id}">
+      <div class="body"><span class="t">${esc(pt.name)}</span><span class="small muted">${esc(pt.type)} · ${esc(pt.area)}</span></div><span class="small muted">보기</span></button>`).join('')}</div>
+  </section>`;
+}
+
+function viewMine(){
+  const mine=S.pictorials.filter(p=>p.owner==='me');
+  const views=mine.reduce((a,p)=>a+p.views,0);
+  const cheers=mine.reduce((a,p)=>a+p.cheers.c+p.cheers.i+p.cheers.s,0);
+  return `
+  <section>
+    <div class="row between"><h1>내 화보</h1><button class="btn primary" data-act="create">새 화보 만들기</button></div>
+    <div class="stats"><div class="stat"><b>${mine.length}</b><span>화보</span></div><div class="stat"><b>${views}</b><span>조회</span></div><div class="stat"><b>${cheers}</b><span>받은 응원</span></div></div>
+    <p class="small muted">조회와 응원 수는 나에게만 보여요. 다른 사람과 숫자를 비교하지 않도록 공개하지 않아요.</p>
+  </section>
+  <section>
+    ${mine.length?`<div class="list">${mine.map(p=>`<button class="li" data-act="manage" data-id="${p.id}">
+      <div class="thumb">${ph(p.photos[0])}</div>
+      <div class="body"><span class="t">${esc(p.title)}</span><div class="row">${statusPill(p)}${p.verified?'<span class="pill line">촬영 인증</span>':''}</div><span class="small muted">${esc(TPL[p.template][0])} · 사진 ${p.photos.length}장 · ${esc(p.at)}</span></div></button>`).join('')}</div>`:'<div class="empty">아직 만든 화보가 없어요. 사진 3장부터 시작할 수 있어요.</div>'}
+  </section>`;
+}
+
+function viewPartner(){
+  const pt=partner(S.partnerId);
+  const leads=S.leads.filter(l=>l.partnerId===pt.id).slice().reverse();
+  const unread=leads.filter(l=>!l.read).map(l=>l.id);
+  leads.forEach(l=>{l.read=true});
+  const shown=S.pictorials.filter(p=>p.partnerId===pt.id&&p.consent&&isPublic(p)).length;
+  const used=pt.codes.filter(c=>c.used).length;
+  return `
+  <section>
+    <label class="field"><span>파트너 계정</span>
+      <select id="partner-select" data-chg="partner">${S.partners.map(x=>`<option value="${x.id}" ${x.id===pt.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <div class="stats"><div class="stat"><b>${leads.length}</b><span>받은 문의</span></div><div class="stat"><b>${used}/${pt.codes.length}</b><span>초대코드 사용</span></div><div class="stat"><b>${shown}</b><span>노출 화보</span></div></div>
+    <button class="btn block" data-act="partnerPage" data-id="${pt.id}">내 파트너 페이지 보기</button>
+  </section>
+  <section>
+    <h2 class="h2">받은 문의</h2>
+    ${leads.length?`<div class="list">${leads.map(l=>{const f=l.from&&byId(l.from);return `<div class="li static"><div class="body">
+      <div class="row between"><span class="t">${esc(l.name)}</span>${unread.includes(l.id)?'<span class="pill warn">새 문의</span>':''}</div>
+      <span class="small">${esc(l.msg)}</span>
+      <span class="small muted">${esc(l.contact)} · ${f?`「${esc(f.title)}」에서`:'파트너 페이지에서'} · ${esc(l.at)}</span></div></div>`}).join('')}</div>`:'<div class="empty">아직 받은 문의가 없어요.</div>'}
+    <p class="small muted">실서비스에서는 문의가 오면 알림(이메일·알림톡)으로 바로 받아요.</p>
+  </section>
+  <section>
+    <div class="row between"><h2 class="h2">고객 초대코드</h2><button class="btn sm primary" data-act="issueCode">코드 발급</button></div>
+    <div class="list">${pt.codes.slice().reverse().map(c=>`<div class="li static"><div class="body"><span class="t" style="font-family:var(--f-display);letter-spacing:.06em">${esc(c.code)}</span></div>${c.used?'<span class="pill line">사용됨</span>':'<span class="pill ok">미사용</span>'}<button class="btn sm" data-act="copy" data-v="${esc(c.code)}">복사</button></div>`).join('')}</div>
+    <p class="small muted">고객 한 명에게 코드 하나. 코드로 만든 화보에는 실제 촬영 인증 배지가 붙어요.</p>
+  </section>`;
+}
+
+function viewAdmin(){
+  const pend=S.pictorials.filter(p=>p.visibility==='public'&&p.review==='pending'&&!p.hidden);
+  const open=S.reports.filter(r=>r.status==='open');
+  const tabs=[['review',`심사 ${pend.length}`],['reports',`신고 ${open.length}`],['curation','큐레이션'],['leads','리드 통계'],['audit','기록']];
+  let body='';
+  if(S.adminTab==='review'){
+    body=pend.length?pend.map(p=>{const ck=S.checks[p.id]||[];const all=GUIDE.every((_,i)=>ck[i]);return `<div class="rcard">
+      <div class="rhead"><div class="thumb">${ph(p.photos[0])}</div><div class="stack" style="gap:4px;min-width:0"><b>${esc(p.title)}</b><span class="small muted">${esc(p.ownerName)} · 사진 ${p.photos.length}장 · ${esc(p.at)} 신청</span><div class="row">${vBadge(p)}</div></div></div>
+      <button class="btn sm" data-act="adminView" data-id="${p.id}">화보 전체 보기</button>
+      <div class="stack" style="gap:8px">${GUIDE.map((g,i)=>`<label class="check"><input type="checkbox" data-chk="${p.id}:${i}" ${ck[i]?'checked':''}><span>${esc(g)}</span></label>`).join('')}</div>
+      <div class="row"><button class="btn primary" data-act="approve" data-id="${p.id}" ${all?'':'disabled'}>승인하고 공개</button></div>
+      <div class="row" style="flex-wrap:nowrap"><select id="rej-${p.id}" aria-label="반려 사유">${REJECT.map(r=>`<option>${esc(r)}</option>`).join('')}</select><button class="btn danger" data-act="reject" data-id="${p.id}" style="flex:none">반려</button></div>
+      ${all?'':'<p class="small muted">체크리스트를 모두 확인하면 승인할 수 있어요.</p>'}</div>`}).join(''):'<div class="empty">심사를 기다리는 화보가 없어요.</div>';
+  } else if(S.adminTab==='reports'){
+    const closed=S.reports.filter(r=>r.status!=='open');
+    body=(open.length?open.map(r=>{const p=byId(r.pid);return `<div class="rcard">
+      <div class="rhead">${p?`<div class="thumb">${ph(p.photos[0])}</div>`:''}<div class="stack" style="gap:4px;min-width:0"><b>${p?esc(p.title):'삭제된 화보'}</b><span class="small">${esc(r.reason)}</span><span class="small muted">${esc(r.at)} 접수</span></div></div>
+      <div class="row"><span class="pill danger">비노출 중</span><span class="pill line">증거 보존 중</span></div>
+      <div class="row">${p?`<button class="btn sm" data-act="adminView" data-id="${p.id}">확인하기</button>`:''}<button class="btn sm" data-act="restore" data-id="${r.id}">문제없음, 복구</button><button class="btn sm danger" data-act="purge" data-id="${r.id}">영구 삭제·계정 제재</button></div></div>`}).join(''):'<div class="empty">처리할 신고가 없어요.</div>')
+      +(closed.length?`<h2 class="h2">처리한 신고</h2><div class="list">${closed.map(r=>`<div class="li static"><div class="body"><span class="small">${esc(r.reason)}</span><span class="small muted">${esc(r.status)} · ${esc(r.at)}</span></div></div>`).join('')}</div>`:'');
+  } else if(S.adminTab==='curation'){
+    const vis=S.pictorials.filter(isPublic);
+    body=`<p class="small muted">에디터 픽은 둘러보기 맨 위에 걸려요. 테마는 화보를 만들 때 고른 값으로 묶여요.</p>
+    <div class="list">${vis.map(p=>`<div class="li static"><div class="thumb">${ph(p.photos[0])}</div><div class="body"><span class="t">${esc(p.title)}</span><span class="small muted">${esc(p.theme)} · 조회 ${p.views}</span></div>
+      <label class="switch" aria-label="에디터 픽"><input type="checkbox" data-pick="${p.id}" ${p.pick?'checked':''}><i></i></label></div>`).join('')}</div>`;
+  } else if(S.adminTab==='leads'){
+    const total=S.leads.length;const max=Math.max(1,...S.partners.map(pt=>S.leads.filter(l=>l.partnerId===pt.id).length));
+    const fromP=S.leads.filter(l=>l.from).length;
+    const pubViews=S.pictorials.filter(isPublic).reduce((a,p)=>a+p.views,0);
+    body=`<div class="stats"><div class="stat"><b>${total}</b><span>전체 문의</span></div><div class="stat"><b>${fromP}</b><span>화보에서 온 문의</span></div><div class="stat"><b>${pubViews?(fromP/pubViews*100).toFixed(2):'0'}%</b><span>조회 대비 전환</span></div></div>
+    <p class="small muted">조회 대비 전환은 요구사항의 검증 지표(목표 1% 이상)와 같은 계산이에요. 공개 화보 조회 ${pubViews.toLocaleString()}회 기준.</p>
+    <div class="stack">${S.partners.map(pt=>{const n=S.leads.filter(l=>l.partnerId===pt.id).length;return `<div class="stack" style="gap:4px"><div class="row between small"><span>${esc(pt.name)}</span><b style="font-variant-numeric:tabular-nums">${n}건</b></div><div class="bar"><i style="width:${n/max*100}%"></i></div></div>`}).join('')}</div>`;
+  } else {
+    body=`<p class="small muted">공개 상태 변경, 심사, 신고 처리, 관리자 열람을 모두 남겨요.</p><ul class="audit">${S.audit.map(a=>`<li><time>${esc(a.at)}</time><span>${esc(a.t)}</span></li>`).join('')}</ul>`;
+  }
+  return `<section><h1>운영</h1><div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" class="${S.adminTab===k?'on':''}" data-act="adminTab" data-v="${k}">${l}</button>`).join('')}</div></section><section>${body}</section>`;
+}
+
+/* ---------- viewer ---------- */
+function pagesOf(p){
+  const pages=[{k:'cover'}];
+  const rest=p.photos.slice(1).map((_,i)=>({k:'photo',i:i+1}));
+  const stories=p.blocks.map((b,bi)=>({k:'block',bi}));
+  let pi=0;
+  if(rest.length) pages.push(rest[pi++]);
+  stories.forEach(s=>{pages.push(s);for(let j=0;j<2&&pi<rest.length;j++) pages.push(rest[pi++]);});
+  while(pi<rest.length) pages.push(rest[pi++]);
+  pages.push({k:'end'});
+  return pages;
+}
+function pageHTML(p,pg,mode,n){
+  const wm=mode==='link'?'<div class="wm"><span>열람자 워터마크 · 실서비스</span></div>':'';
+  if(pg.k==='cover'){
+    if(p.template==='gallery') return `<div class="pg t-gallery"><div class="frame">${ph(p.photos[0])}</div><h1>${esc(p.title)}</h1><div class="cap"><span>${esc(p.ownerName)}의 기록 · ${esc(p.period)}</span>${vBadge(p)}</div></div>`;
+    if(p.template==='docu') return `<div class="pg t-docu"><p class="eyebrow">기록 · ${esc(p.period)}</p><h1>${esc(p.title)}</h1><p class="muted">${esc(p.subtitle)}</p><div class="row">${vBadge(p)}<span class="small muted">${esc(p.ownerName)}</span></div><div class="strip">${p.photos.slice(0,3).map(x=>ph(x)).join('')}</div></div>`;
+    return `<div class="pg">${ph(p.photos[0])}${wm}<div class="mast">BAF</div><div class="vol">VOL.01<br>2026 WINTER</div><div class="cover-text">${vBadge(p)}<h1>${esc(p.title)}</h1><p>${esc(p.subtitle)}</p><p>${esc(p.ownerName)}의 기록 · ${esc(p.period)}</p></div></div>`;
+  }
+  if(pg.k==='photo'){
+    if(p.template==='gallery') return `<div class="pg t-gallery"><div class="frame">${ph(p.photos[pg.i])}</div><div class="cap"><span>${esc(p.ownerName)}</span><span style="font-variant-numeric:tabular-nums">${pad(pg.i+1)} / ${pad(p.photos.length)}</span></div></div>`;
+    return `<div class="pg">${ph(p.photos[pg.i])}${wm}<span class="pno">${pad(pg.i+1)} / ${pad(p.photos.length)}</span></div>`;
+  }
+  if(pg.k==='block'){const b=p.blocks[pg.bi];
+    if(b.type==='metrics') return `<div class="pg story"><p class="eyebrow">비포 / 애프터</p><h2>시작한 날과 촬영한 날</h2>
+      <table class="mtable"><thead><tr><th>기록</th><th>시작</th><th>촬영일</th></tr></thead><tbody>${b.rows.map(m=>`<tr><td>${esc(m.label)}</td><td>${esc(m.before)}</td><td class="big">${esc(m.after)}</td></tr>`).join('')}</tbody></table>
+      <p class="small muted">본인의 기록이에요. 다른 사람과 비교하지 않아요.</p></div>`;
+    if(b.type==='log'){const items=String(b.text||'').split('\n').map(x=>x.trim()).filter(Boolean);
+      return `<div class="pg story"><p class="eyebrow">준비 기록</p>${p.period?`<div class="bigno">${esc(p.period)}</div>`:''}<ol class="loglist">${items.map((l,i)=>`<li><span>${pad(i+1)}</span>${esc(l)}</li>`).join('')}</ol></div>`;}
+    if(b.type==='qa') return `<div class="pg story"><p class="eyebrow">인터뷰</p><h2>${esc(p.ownerName)}에게 물었다</h2><dl class="qa">${b.items.map(q=>`<dt>${esc(q.q)}</dt><dd>${esc(q.a)}</dd>`).join('')}</dl></div>`;
+    if(b.type==='text') return `<div class="pg story"><p class="eyebrow">이야기</p>${b.title?`<h2>${esc(b.title)}</h2>`:''}<div class="prose">${String(b.body||'').split('\n').filter(x=>x.trim()).map(x=>`<p>${esc(x)}</p>`).join('')}</div></div>`;
+    return `<div class="pg story quote"><blockquote>${esc(b.body)}</blockquote><p class="small muted">${esc(p.ownerName)}</p></div>`;
+  }
+  // end
+  const pt=p.partnerId&&partner(p.partnerId);
+  const next=S.pictorials.find(x=>x.seriesPrev===p.id&&(isPublic(x)||mode!=='reader'));
+  const prev=p.seriesPrev&&byId(p.seriesPrev);
+  const reader=mode==='reader'||mode==='link';
+  return `<div class="pg endpg"><p class="eyebrow">끝까지 봐주셔서 고마워요</p>
+    ${reader?`<div class="stack" style="gap:6px"><b>응원 보내기</b><div class="cheers">${CHEERS.map(([k,l])=>`<button class="cheer ${S.cheered[p.id+k]?'on':''}" data-act="cheer" data-id="${p.id}" data-v="${k}" aria-pressed="${S.cheered[p.id+k]?'true':'false'}">${l}</button>`).join('')}</div><span class="small muted">숫자는 화보 주인에게만 보여요. 댓글은 없어요.</span></div>`
+      :`<div class="stack" style="gap:6px"><b>받은 응원 (나에게만 보여요)</b><div class="cheers">${CHEERS.map(([k,l])=>`<div class="cheer">${l}<br><b>${p.cheers[k]}</b></div>`).join('')}</div></div>`}
+    ${pt?`<div class="pcard"><span class="small muted">이 화보를 촬영한 곳</span><b>${esc(pt.name)}</b><span class="small muted">${esc(pt.area)} · ${esc(pt.price)}</span>
+      ${reader?`<div class="row"><button class="btn sm primary" data-act="inquire" data-id="${pt.id}" data-from="${p.id}">이 스튜디오 문의</button><button class="btn sm" data-act="partnerPage" data-id="${pt.id}">스튜디오 보기</button></div>`:''}</div>`:''}
+    ${prev||next?`<div class="stack" style="gap:4px"><b class="small">시리즈</b>${prev?`<button class="linkbtn" data-act="open" data-id="${prev.id}" data-mode="${mode}">← 이전 화보 「${esc(prev.title)}」</button>`:''}${next?`<button class="linkbtn" data-act="open" data-id="${next.id}" data-mode="${mode}">다음 화보 「${esc(next.title)}」 →</button>`:''}</div>`:''}
+    ${mode==='reader'?`<button class="linkbtn" style="color:var(--muted);align-self:flex-start" data-act="reportOpen" data-id="${p.id}">이 화보 신고하기</button>`:''}
+  </div>`;
+}
+function screenViewer(s){
+  const p=byId(s.id);
+  if(!p) return '<div class="empty">삭제된 화보예요.</div>';
+  const pages=pagesOf(p);
+  const banner=s.mode==='admin'?'<div class="banner"><div><b>심사용 열람</b> · 관리자 열람 기록에 남아요.</div></div>'
+    :s.mode==='owner'?'<div class="banner"><div><b>내 화보 미리보기</b> · 독자에게는 응원 수가 보이지 않아요.</div></div>'
+    :s.mode==='link'?'<div class="banner"><div><b>링크 공유본</b> · 받은 사람에게 이렇게 보여요. 실서비스에서는 열람자 식별 워터마크가 들어가요.</div></div>':'';
+  return `${banner}<div class="viewer" data-nosave>
+    <div class="pages" id="pages">${pages.map((pg,i)=>pageHTML(p,pg,s.mode,i)).join('')}</div>
+    <div class="pager"><button class="btn sm" data-act="pg" data-v="-1" aria-label="이전 페이지">이전</button><span id="pgi">${S.pageIdx+1} / ${pages.length}</span><button class="btn sm" data-act="pg" data-v="1" aria-label="다음 페이지">다음</button></div>
+    ${S.reportFor===p.id?`<div class="sheet"><b>신고 사유를 골라주세요</b><span class="small muted">신고하면 이 화보는 바로 비노출되고 운영자가 확인해요.</span>${REPORT.map(r=>`<button class="btn" data-act="reportSend" data-id="${p.id}" data-v="${esc(r)}">${esc(r)}</button>`).join('')}<button class="linkbtn" data-act="reportCancel">취소</button></div>`:''}
+    <p class="small muted">원본은 내려받을 수 없고, 뷰어에는 저해상도 이미지만 보내요. 길게 누르기·드래그 저장을 막아 두었어요.</p>
+  </div>`;
+}
+
+/* ---------- manage ---------- */
+function screenManage(s){
+  const p=byId(s.id);
+  if(!p) return '<div class="empty">삭제된 화보예요.</div>';
+  const pt=p.partnerId&&partner(p.partnerId);
+  const L=p.link;
+  let reviewLine='';
+  if(p.visibility==='public'){
+    if(p.hidden) reviewLine='<p class="err">신고가 접수돼 비노출 중이에요. 운영자가 확인하고 있어요.</p>';
+    else if(p.review==='pending') reviewLine='<p class="small" style="color:var(--warn)">운영자가 가이드라인 기준으로 심사하고 있어요. 승인되면 둘러보기에 노출돼요.</p>';
+    else if(p.review==='rejected') reviewLine=`<p class="err">공개가 반려됐어요 · ${esc(p.rejectReason)}. 수정 후 다시 신청할 수 있어요.</p>`;
+    else reviewLine='<p class="okmsg">공개 중이에요. 누구나 둘러보기에서 볼 수 있어요.</p>';
+  }
+  return `
+  <section>
+    <div class="rhead"><div class="thumb" style="width:84px">${ph(p.photos[0])}</div><div class="stack" style="gap:6px;min-width:0"><h1 style="font-size:20px">${esc(p.title)}</h1><div class="row">${statusPill(p)}${vBadge(p)}</div><span class="small muted">${esc(TPL[p.template][0])} · 사진 ${p.photos.length}장</span></div></div>
+    <div class="row"><button class="btn primary" data-act="open" data-id="${p.id}" data-mode="owner">화보 보기</button>${p.visibility==='link'?`<button class="btn" data-act="open" data-id="${p.id}" data-mode="link">받는 사람 화면</button>`:''}</div>
+  </section>
+  <section>
+    <h2 class="h2">공개 범위</h2>
+    <div class="seg" role="group" aria-label="공개 범위">${[['private','비공개'],['link','링크 공유'],['public','공개']].map(([v,l])=>`<button class="${p.visibility===v?'on':''}" data-act="vis" data-id="${p.id}" data-v="${v}" aria-pressed="${p.visibility===v}">${l}</button>`).join('')}</div>
+    <p class="small muted">${p.visibility==='private'?'나만 볼 수 있어요.':p.visibility==='link'?'링크를 받은 사람만 볼 수 있어요. 검색이나 둘러보기에는 나오지 않아요.':'운영자 심사를 거쳐 둘러보기와 테마에 노출돼요.'} 바꾸면 바로 반영돼요.</p>
+    ${reviewLine}
+    ${p.visibility==='link'&&L?`<div class="rcard">
+      <div class="row between"><b>공유 링크</b><button class="btn sm" data-act="copy" data-v="/s/${L.token}">복사</button></div>
+      <code style="font-family:var(--f-display);letter-spacing:.04em;word-break:break-all">/s/${esc(L.token)}</code>
+      <span class="small muted">프로토타입이라 실제로 열리지 않는 가상 주소예요.</span>
+      <label class="field"><span>만료</span><select id="link-exp" data-chg="linkExp" data-id="${p.id}">${['7일','30일','90일','만료 없음'].map(o=>`<option ${L.exp===o?'selected':''}>${o}</option>`).join('')}</select></label>
+      <div class="row between"><span>비밀번호 걸기</span><label class="switch" aria-label="비밀번호 걸기"><input type="checkbox" data-linkpw="${p.id}" ${L.pw?'checked':''}><i></i></label></div>
+      <button class="btn sm" data-act="reissue" data-id="${p.id}">링크 다시 발급 (이전 링크 무효)</button>
+      ${L.revoked?`<span class="small muted">무효화한 이전 링크 ${L.revoked}개</span>`:''}</div>`:''}
+  </section>
+  ${pt?`<section><h2 class="h2">파트너 페이지 노출</h2>
+    <div class="rcard"><div class="row between" style="flex-wrap:nowrap"><div class="stack" style="gap:2px"><b>${esc(pt.name)} 갤러리에 노출</b><span class="small muted">공개 승인된 상태에서만 보여요. 끄면 바로 빠져요.</span></div><label class="switch" aria-label="파트너 페이지 노출 동의"><input type="checkbox" data-consent="${p.id}" ${p.consent?'checked':''}><i></i></label></div></div></section>`:''}
+  <section>
+    <h2 class="h2">나만 보는 통계</h2>
+    <div class="stats"><div class="stat"><b>${p.views}</b><span>조회</span></div>${CHEERS.slice(0,2).map(([k,l])=>`<div class="stat"><b>${p.cheers[k]}</b><span>${l}</span></div>`).join('')}</div>
+  </section>
+  <section>
+    <button class="btn block" data-act="follow" data-id="${p.id}">후속 화보 만들기 (시리즈로 연결)</button>
+    ${S.confirmDel===p.id?`<div class="sheet"><b>이 화보를 삭제할까요?</b><span class="small muted">바로 비노출되고, 공유 링크와 캐시가 무효화되며 30일 안에 백업까지 완전히 파기돼요.</span><div class="row"><button class="btn danger" data-act="delYes" data-id="${p.id}">삭제</button><button class="btn" data-act="delNo">취소</button></div></div>`
+      :`<button class="btn block danger" data-act="del" data-id="${p.id}">화보 삭제</button>`}
+  </section>`;
+}
+
+/* ---------- create wizard ---------- */
+function newDraft(prev){
+  const pv=prev&&byId(prev);
+  return {step:1,template:pv?pv.template:'cover',photos:[],pledge:false,title:pv?`${pv.title}, 그 후`:'',subtitle:'',theme:pv?pv.theme:'첫 바디프로필',period:'',
+    blocks:(()=>{const mb=pv&&pv.blocks.find(b=>b.type==='metrics');return mb?[{type:'metrics',rows:mb.rows.map(m=>({label:m.label,before:m.after,after:''}))}]:[];})(),
+    code:'',partnerId:pv?pv.partnerId:null,verified:pv?pv.verified:false,consent:false,visibility:'private',seriesPrev:prev||null,codeMsg:'',codeOk:false};
+}
+function blocksEditor(d){
+  const ed=(b,bi)=>{
+    if(b.type==='metrics') return `<div class="mrow small muted"><span>항목</span><span>시작</span><span>촬영일</span><span></span></div>
+      ${b.rows.map((m,ri)=>`<div class="mrow"><input type="text" id="b${bi}-r${ri}-l" data-f="blocks.${bi}.rows.${ri}.label" value="${esc(m.label)}" placeholder="항목" aria-label="항목"><input type="text" id="b${bi}-r${ri}-b" data-f="blocks.${bi}.rows.${ri}.before" value="${esc(m.before)}" placeholder="시작" aria-label="시작"><input type="text" id="b${bi}-r${ri}-a" data-f="blocks.${bi}.rows.${ri}.after" value="${esc(m.after)}" placeholder="촬영일" aria-label="촬영일"><button class="iconbtn" data-act="rmRow" data-b="${bi}" data-i="${ri}" aria-label="기록 빼기">×</button></div>`).join('')}
+      <div class="chips" style="flex-wrap:wrap">${MSUGGEST.map(l=>`<button class="chip" data-act="addRow" data-b="${bi}" data-v="${esc(l)}">+ ${esc(l)}</button>`).join('')}<button class="chip" data-act="addRow" data-b="${bi}" data-v="">+ 직접 입력</button></div>
+      <span class="small muted">어떤 기록이든 괜찮아요. 수치는 본인 기록으로만 보이고 비교에 쓰이지 않아요.</span>`;
+    if(b.type==='log') return `<textarea id="b${bi}-t" data-f="blocks.${bi}.text" placeholder="한 줄에 하나씩&#10;주 4회 근력, 주 2회 걷기" aria-label="운동 기록">${esc(b.text)}</textarea>`;
+    if(b.type==='qa') return `<div class="chips" style="flex-wrap:wrap">${QTEMPL.map(q=>{const on=b.items.some(x=>x.q===q);return `<button class="chip ${on?'on':''}" data-act="toggleQ" data-b="${bi}" data-v="${esc(q)}" aria-pressed="${on}">${esc(q)}</button>`}).join('')}</div>
+      <div class="row" style="flex-wrap:nowrap"><input type="text" id="cq-${bi}" placeholder="질문 직접 쓰기" aria-label="직접 쓴 질문"><button class="btn sm" data-act="addQ" data-b="${bi}" style="flex:none">추가</button></div>
+      ${b.items.map((x,qi)=>`<div class="qa-item"><div class="row" style="flex-wrap:nowrap"><input type="text" id="b${bi}-q${qi}" data-f="blocks.${bi}.items.${qi}.q" value="${esc(x.q)}" aria-label="질문"><button class="iconbtn" data-act="rmQ" data-b="${bi}" data-i="${qi}" aria-label="질문 빼기">×</button></div><textarea id="b${bi}-a${qi}" data-f="blocks.${bi}.items.${qi}.a" placeholder="답을 적어주세요" aria-label="답">${esc(x.a)}</textarea></div>`).join('')}`;
+    if(b.type==='text') return `<input type="text" id="b${bi}-h" data-f="blocks.${bi}.title" value="${esc(b.title)}" placeholder="제목 (선택)" aria-label="제목"><textarea id="b${bi}-t" data-f="blocks.${bi}.body" placeholder="쓰고 싶은 이야기를 자유롭게" aria-label="본문">${esc(b.body)}</textarea>`;
+    return `<textarea id="b${bi}-t" data-f="blocks.${bi}.body" placeholder="화보 한 페이지에 크게 들어갈 한 문장" aria-label="인용 문장">${esc(b.body)}</textarea>`;
+  };
+  return `<div class="stack"><div class="stack" style="gap:2px"><b>이야기 블록</b><span class="small muted">전부 선택이에요. 넣고 싶은 것만, 원하는 순서로 넣으세요. 블록 하나가 화보 한 페이지가 돼요.</span></div>
+    ${d.blocks.length?d.blocks.map((b,bi)=>`<div class="rcard"><div class="row between"><b>${BLOCKS[b.type][0]}</b><div class="row" style="gap:2px"><button class="iconbtn" data-act="mvBlock" data-i="${bi}" data-v="-1" aria-label="위로" ${bi===0?'disabled':''}>↑</button><button class="iconbtn" data-act="mvBlock" data-i="${bi}" data-v="1" aria-label="아래로" ${bi===d.blocks.length-1?'disabled':''}>↓</button><button class="iconbtn" data-act="rmBlock" data-i="${bi}" aria-label="블록 빼기">×</button></div></div>${ed(b,bi)}</div>`).join(''):'<div class="empty">아직 블록이 없어요. 사진만으로 만들어도 괜찮아요.</div>'}
+    <div class="stack" style="gap:6px"><span class="small" style="font-weight:500">블록 추가</span><div class="addblocks">${Object.entries(BLOCKS).map(([k,[n,desc]])=>`<button class="tpl" data-act="addBlock" data-v="${k}"><b>+ ${n}</b><span>${desc}</span></button>`).join('')}</div></div></div>`;
+}
+function cleanBlocks(bs){return bs.map(b=>{
+  if(b.type==='metrics') return {type:b.type,rows:b.rows.filter(m=>m.label.trim()&&(m.before.trim()||m.after.trim()))};
+  if(b.type==='qa') return {type:b.type,items:b.items.filter(x=>x.q.trim()&&x.a.trim())};
+  if(b.type==='log') return {type:b.type,text:(b.text||'').trim()};
+  if(b.type==='text') return {type:b.type,title:(b.title||'').trim(),body:(b.body||'').trim()};
+  return {type:b.type,body:(b.body||'').trim()};
+}).filter(b=>b.type==='metrics'?b.rows.length:b.type==='qa'?b.items.length:b.type==='log'?b.text:b.body);}
+function screenCreate(){
+  const d=S.draft;
+  const step=d.step;
+  let body='';
+  if(step===1){
+    body=`<h2 class="h2">템플릿 고르기</h2><div class="tpls">${Object.entries(TPL).map(([k,[n,desc]])=>`<button class="tpl ${d.template===k?'on':''}" data-act="tpl" data-v="${k}" aria-pressed="${d.template===k}">
+      ${k==='cover'?`<div class="mini">${ph({seed:3})}<span class="mt">BAF</span></div>`:k==='gallery'?`<div class="mini gal">${ph({seed:5})}</div>`:`<div class="mini doc"><i></i><i></i>${ph({seed:2})}</div>`}
+      <b>${n}</b><span>${desc}</span></button>`).join('')}</div>
+      ${d.seriesPrev?`<p class="note">「${esc(byId(d.seriesPrev).title)}」의 후속 화보로 연결돼요. 이전 기록의 촬영일 수치를 시작 값으로 가져왔어요.</p>`:''}`;
+  } else if(step===2){
+    body=`<h2 class="h2">사진 올리기</h2><p class="small muted">3장부터 20장까지. 첫 장이 커버가 돼요. 화살표로 순서를 바꿀 수 있어요.</p>
+      <div class="row"><span class="btn filebtn">내 사진 선택<input type="file" accept="image/*" multiple data-chg="files" aria-label="사진 선택"></span><button class="btn" data-act="sampleFill">샘플 사진 채우기</button></div>
+      <p class="small muted">고른 사진은 이 브라우저 안에서만 보여요. 어디에도 올라가지 않아요.</p>
+      ${d.photos.length?`<div class="uploads">${d.photos.map((x,i)=>`<div class="up ${i===0?'cover':''}">${ph(x)}<span class="n">${i+1}</span><div class="ctl"><button data-act="mv" data-i="${i}" data-v="-1" aria-label="앞으로">←</button><button data-act="rm" data-i="${i}" aria-label="빼기">×</button><button data-act="mv" data-i="${i}" data-v="1" aria-label="뒤로">→</button></div></div>`).join('')}</div>`:'<div class="empty">아직 사진이 없어요.</div>'}
+      <p class="small" style="font-variant-numeric:tabular-nums">${d.photos.length} / 20장</p>
+      <label class="check note" style="color:var(--ink)"><input type="checkbox" id="pledge" data-f="pledge" ${d.pledge?'checked':''}><span><b>본인 서약</b><br>올리는 사진은 모두 본인이 찍힌 사진이며, 공개할 권한이 있습니다. AI로 생성하거나 합성한 사진이 아닙니다.</span></label>`;
+  } else if(step===3){
+    body=`<h2 class="h2">이야기 쓰기</h2>
+      <label class="field"><span>커버 문구</span><input type="text" id="f-title" data-f="title" value="${esc(d.title)}" placeholder="예: 마흔하나, 처음 들어본 바벨" maxlength="30"></label>
+      <label class="field"><span>부제 <small>선택</small></span><input type="text" id="f-sub" data-f="subtitle" value="${esc(d.subtitle)}" placeholder="한 줄로 이 기록을 소개해요" maxlength="40"></label>
+      <div class="row" style="flex-wrap:nowrap">
+        <label class="field" style="flex:1;min-width:0"><span>테마</span><select id="f-theme" data-f="theme">${THEMES.map(t=>`<option ${d.theme===t?'selected':''}>${t}</option>`).join('')}</select></label>
+        <label class="field" style="flex:1;min-width:0"><span>준비 기간</span><input type="text" id="f-period" data-f="period" value="${esc(d.period)}" placeholder="예: 16주"></label></div>
+      ${blocksEditor(d)}`;
+  } else {
+    const pt=d.partnerId&&partner(d.partnerId);
+    body=`<h2 class="h2">공개 설정</h2>
+      <div class="stack"><b>촬영 스튜디오 초대코드 <span class="small muted">선택</span></b>
+        <div class="row" style="flex-wrap:nowrap"><input type="text" id="f-code" data-f="code" value="${esc(d.code)}" placeholder="예: LUMEN-7K2Q" autocapitalize="characters" aria-label="초대코드"><button class="btn" data-act="checkCode" style="flex:none">확인</button></div>
+        ${d.codeMsg?`<p class="${d.codeOk?'okmsg':'err'}">${esc(d.codeMsg)}</p>`:''}
+        <span class="small muted">샘플 코드 LUMEN-7K2Q · OFFSET-81PD · FITROAD-5MZA</span>
+        ${pt?`<div class="rcard"><div class="row">${d.verified?vBadge(d):''}<b>${esc(pt.name)}</b></div><div class="row between" style="flex-wrap:nowrap"><span class="small">공개 승인 후 ${esc(pt.name)} 페이지 갤러리에 노출하는 데 동의해요</span><label class="switch" aria-label="파트너 노출 동의"><input type="checkbox" id="f-consent" data-f="consent" ${d.consent?'checked':''}><i></i></label></div></div>`:''}
+      </div>
+      <div class="stack"><b>공개 범위</b>
+        ${[['private','비공개','나만 봐요. 나중에 언제든 바꿀 수 있어요.'],['link','링크 공유','링크를 받은 사람만 봐요. 만료일과 비밀번호를 걸 수 있어요.'],['public','공개 신청','운영자 심사를 통과하면 둘러보기와 테마에 노출돼요.']].map(([v,l,desc])=>`<button class="opt ${d.visibility===v?'on':''}" data-act="dvis" data-v="${v}" aria-pressed="${d.visibility===v}"><span class="dot"></span><span><b>${l}</b><span>${desc}</span></span></button>`).join('')}</div>`;
+  }
+  const last=step===4;
+  return `<div class="steps" aria-label="${step} / 4단계">${[1,2,3,4].map(i=>`<div class="${i<=step?'on':''}"></div>`).join('')}</div>
+    <section>${body}</section>
+    ${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}
+    <div class="row between">${step>1?'<button class="btn" data-act="wPrev">이전</button>':'<span></span>'}<button class="btn primary" data-act="${last?'finish':'wNext'}">${last?'화보 만들기':'다음'}</button></div>`;
+}
+
+/* ---------- partner page & inquiry ---------- */
+function screenPartner(s){
+  const pt=partner(s.id);
+  const gal=S.pictorials.filter(p=>p.partnerId===pt.id&&p.consent&&isPublic(p));
+  return `<section>
+    <p class="eyebrow">${esc(pt.type)}</p><h1>${esc(pt.name)}</h1><p>${esc(pt.intro)}</p>
+    <dl class="kv"><dt>위치</dt><dd>${esc(pt.area)}</dd><dt>가격대</dt><dd>${esc(pt.price)}</dd><dt>인증 화보</dt><dd>${gal.length}편</dd></dl>
+    <button class="btn primary block" data-act="inquire" data-id="${pt.id}">문의하기</button></section>
+    <section><h2 class="h2">고객이 동의한 화보</h2>
+    ${gal.length?`<div class="grid">${gal.map(card).join('')}</div>`:'<div class="empty">아직 노출에 동의한 화보가 없어요.</div>'}
+    <p class="small muted">공개 승인된 화보 중 고객이 이 페이지 노출에 따로 동의한 것만 보여요. 동의를 철회하면 바로 빠져요.</p></section>`;
+}
+function screenInquiry(s){
+  const pt=partner(s.id);const f=s.from&&byId(s.from);
+  return `<section><p class="eyebrow">문의</p><h1>${esc(pt.name)}에 문의하기</h1>${f?`<p class="small muted">「${esc(f.title)}」을 보고 문의해요.</p>`:''}</section>
+  <form id="inq" class="stack" novalidate>
+    <label class="field"><span>이름</span><input type="text" id="inq-name" name="name" required></label>
+    <label class="field"><span>연락처</span><input type="text" id="inq-contact" name="contact" placeholder="전화번호 또는 이메일" required></label>
+    <label class="field"><span>문의 내용</span><textarea id="inq-msg" name="msg" placeholder="희망 촬영 시기, 궁금한 점">${''}</textarea></label>
+    <label class="check"><input type="checkbox" id="inq-agree" name="agree"><span>입력한 이름과 연락처를 ${esc(pt.name)}에 전달하는 데 동의해요. (개인정보 제3자 제공)</span></label>
+    ${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}
+    <button class="btn primary block" type="submit">문의 보내기</button>
+  </form>`;
+}
+
+/* ---------- shell ---------- */
+const ICONS={
+  explore:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h5"/><rect x="8" y="14" width="8" height="4" rx="1"/></svg>',
+  mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.6 3.9-5.5 7-5.5s5.8 1.9 7 5.5"/></svg>',
+  partner:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 10l8-6 8 6v10H4z"/><circle cx="12" cy="14" r="2.5"/></svg>',
+  admin:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>'
+};
+const SCREEN_TITLE={viewer:'화보',manage:'화보 관리',create:'새 화보',partner:'파트너 페이지',inquiry:'문의'};
+function render(){
+  const t=top();
+  let body;
+  if(!t) body=S.tab==='explore'?viewExplore():S.tab==='mine'?viewMine():S.tab==='partner'?viewPartner():viewAdmin();
+  else if(t.t==='viewer') body=screenViewer(t);
+  else if(t.t==='manage') body=screenManage(t);
+  else if(t.t==='create') body=screenCreate();
+  else if(t.t==='partner') body=screenPartner(t);
+  else body=screenInquiry(t);
+  const head=t?`<button class="iconbtn" data-act="back" aria-label="뒤로">← 뒤로</button><span class="ttl">${SCREEN_TITLE[t.t]}</span><span class="role">${ROLE[S.tab]} 화면</span>`
+    :`<span class="brand">바프공유<small>가제</small></span><span class="spacer"></span><span class="role">${ROLE[S.tab]} 화면</span><button class="iconbtn" data-act="reset">초기화</button>`;
+  const unreadLeads=S.leads.filter(l=>!l.read).length;
+  const adminN=S.pictorials.filter(p=>p.visibility==='public'&&p.review==='pending'&&!p.hidden).length+S.reports.filter(r=>r.status==='open').length;
+  const badge={partner:unreadLeads,admin:adminN};
+  app.innerHTML=`<header class="top">${head}</header><main class="main">${body}</main>
+  <nav class="nav" aria-label="역할"><div class="in">${TABS.map(k=>`<a href="#${k}" class="${S.tab===k?'on':''}" ${S.tab===k?'aria-current="page"':''}>${ICONS[k]}${TAB_LABEL[k]}${badge[k]?`<span class="n">${badge[k]}</span>`:''}</a>`).join('')}</div></nav>`;
+  const pages=document.getElementById('pages');
+  if(pages&&S.pageIdx) pages.scrollLeft=S.pageIdx*pages.clientWidth;
+}
+
+/* ---------- actions ---------- */
+function setPath(obj,path,val){const k=path.split('.');let o=obj;for(let i=0;i<k.length-1;i++) o=o[k[i]];o[k[k.length-1]]=val;}
+function validate(d){
+  if(d.step===2){if(d.photos.length<3) return '사진을 3장 이상 올려주세요.';if(d.photos.length>20) return '사진은 20장까지 올릴 수 있어요.';if(!d.pledge) return '본인 서약에 동의해야 다음으로 넘어갈 수 있어요.';}
+  if(d.step===3&&!d.title.trim()) return '커버 문구를 적어주세요.';
+  return '';
+}
+const A={
+  back:()=>pop(),
+  reset:()=>{S=sample();render();toast('처음 상태로 돌렸어요.');},
+  bannerOff:()=>{S.bannerOff=true;render();},
+  theme:el=>{S.theme=el.dataset.v;render();},
+  open:el=>{const p=byId(el.dataset.id);const mode=el.dataset.mode||(S.tab==='admin'?'admin':'reader');if(mode==='reader') p.views++;if(mode==='admin') log(`관리자 열람 · 「${p.title}」`);
+    if(top()&&top().t==='viewer'){S.stack.pop();}push({t:'viewer',id:p.id,mode});},
+  adminView:el=>A.open({dataset:{id:el.dataset.id,mode:'admin'}}),
+  pg:el=>{const pages=document.getElementById('pages');if(!pages) return;const n=pages.children.length;const i=Math.max(0,Math.min(n-1,Math.round(pages.scrollLeft/pages.clientWidth)+Number(el.dataset.v)));
+    const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;pages.scrollTo({left:i*pages.clientWidth,behavior:reduce?'auto':'smooth'});},
+  cheer:el=>{const p=byId(el.dataset.id);const k=el.dataset.v;const key=p.id+k;if(S.cheered[key]){S.cheered[key]=false;p.cheers[k]--;}else{S.cheered[key]=true;p.cheers[k]++;toast('응원을 보냈어요.');}render();},
+  reportOpen:el=>{S.reportFor=el.dataset.id;render();},
+  reportCancel:()=>{S.reportFor=null;render();},
+  reportSend:el=>{const p=byId(el.dataset.id);p.hidden=true;S.reports.unshift({id:'r'+Date.now(),pid:p.id,reason:el.dataset.v,at:now(),status:'open'});log(`신고 접수 · 「${p.title}」 즉시 비노출`);S.reportFor=null;S.stack=[];render();window.scrollTo(0,0);toast('신고가 접수됐어요. 이 화보는 바로 비노출됐어요.');},
+  partnerPage:el=>push({t:'partner',id:el.dataset.id}),
+  inquire:el=>{S.err='';push({t:'inquiry',id:el.dataset.id,from:el.dataset.from||null});},
+  manage:el=>{S.confirmDel=null;push({t:'manage',id:el.dataset.id});},
+  vis:el=>{const p=byId(el.dataset.id);const v=el.dataset.v;if(p.visibility===v) return;const names={private:'비공개',link:'링크 공유',public:'공개'};const from=names[p.visibility];
+    p.visibility=v;
+    if(v==='link'&&!p.link) p.link={token:token(),exp:'30일',pw:false,revoked:0};
+    if(v==='public'&&p.review!=='approved'){p.review='pending';log(`공개 신청 · 「${p.title}」 심사 대기`);toast('공개를 신청했어요. 심사 후 노출돼요.');}
+    else if(v!=='public'&&p.review==='pending'){p.review='none';}
+    log(`공개 범위 변경 · 「${p.title}」 ${from} → ${names[v]}`);render();},
+  reissue:el=>{const p=byId(el.dataset.id);p.link.token=token();p.link.revoked++;log(`공유 링크 재발급 · 「${p.title}」 이전 링크 무효화`);render();toast('새 링크를 발급했어요. 이전 링크는 더 이상 열리지 않아요.');},
+  copy:el=>{const v=el.dataset.v;try{navigator.clipboard.writeText(v).then(()=>toast('복사했어요.'),()=>toast(v));}catch(e){toast(v);}},
+  del:el=>{S.confirmDel=el.dataset.id;render();},
+  delNo:()=>{S.confirmDel=null;render();},
+  delYes:el=>{const p=byId(el.dataset.id);S.pictorials=S.pictorials.filter(x=>x.id!==p.id);log(`화보 삭제 · 「${p.title}」 즉시 비노출, 30일 내 파기 예약`);S.confirmDel=null;S.stack=[];render();toast('삭제했어요.');},
+  follow:el=>{S.draft=newDraft(el.dataset.id);S.err='';S.stack=[];push({t:'create'});},
+  create:()=>{S.draft=newDraft(null);S.err='';push({t:'create'});},
+  tpl:el=>{S.draft.template=el.dataset.v;render();},
+  sampleFill:()=>{const d=S.draft;const n=Math.min(6,20-d.photos.length);d.photos.push(...tones(n));S.err='';render();},
+  mv:el=>{const d=S.draft;const i=Number(el.dataset.i);const j=i+Number(el.dataset.v);if(j<0||j>=d.photos.length) return;[d.photos[i],d.photos[j]]=[d.photos[j],d.photos[i]];render();},
+  rm:el=>{S.draft.photos.splice(Number(el.dataset.i),1);render();},
+  addBlock:el=>{const t=el.dataset.v;const b=t==='metrics'?{type:t,rows:[{label:'',before:'',after:''}]}:t==='qa'?{type:t,items:[]}:t==='text'?{type:t,title:'',body:''}:t==='log'?{type:t,text:''}:{type:t,body:''};S.draft.blocks.push(b);render();},
+  mvBlock:el=>{const a=S.draft.blocks;const i=Number(el.dataset.i),j=i+Number(el.dataset.v);if(j<0||j>=a.length) return;[a[i],a[j]]=[a[j],a[i]];render();},
+  rmBlock:el=>{S.draft.blocks.splice(Number(el.dataset.i),1);render();},
+  addRow:el=>{const b=S.draft.blocks[Number(el.dataset.b)];const v=el.dataset.v;const empty=b.rows.find(r=>!r.label.trim()&&!r.before&&!r.after);if(empty&&v) empty.label=v;else b.rows.push({label:v,before:'',after:''});render();},
+  rmRow:el=>{S.draft.blocks[Number(el.dataset.b)].rows.splice(Number(el.dataset.i),1);render();},
+  toggleQ:el=>{const b=S.draft.blocks[Number(el.dataset.b)];const q=el.dataset.v;const i=b.items.findIndex(x=>x.q===q);if(i>=0) b.items.splice(i,1);else b.items.push({q,a:''});render();},
+  addQ:el=>{const bi=Number(el.dataset.b);const inp=document.getElementById('cq-'+bi);const q=(inp&&inp.value||'').trim();if(!q) return;S.draft.blocks[bi].items.push({q,a:''});render();},
+  rmQ:el=>{S.draft.blocks[Number(el.dataset.b)].items.splice(Number(el.dataset.i),1);render();},
+  checkCode:()=>{const d=S.draft;const c=d.code.trim().toUpperCase();let found=null,pt=null;
+    S.partners.forEach(x=>x.codes.forEach(k=>{if(k.code===c){found=k;pt=x;}}));
+    if(!found){d.codeOk=false;d.codeMsg='코드를 찾을 수 없어요. 스튜디오에서 받은 코드를 확인해 주세요.';}
+    else if(found.used){d.codeOk=false;d.codeMsg='이미 사용된 코드예요. 코드는 고객 한 명당 한 번만 쓸 수 있어요.';}
+    else{d.codeOk=true;d.partnerId=pt.id;d.verified=true;d.code=c;d.codeMsg=`${pt.name} 촬영으로 확인됐어요. 실제 촬영 인증 배지가 붙어요.`;}
+    render();},
+  dvis:el=>{S.draft.visibility=el.dataset.v;render();},
+  wPrev:()=>{S.err='';S.draft.step--;render();window.scrollTo(0,0);},
+  wNext:()=>{const e=validate(S.draft);S.err=e;if(!e){S.draft.step++;window.scrollTo(0,0);}render();},
+  finish:()=>{const d=S.draft;
+    const p=P({id:'m'+Date.now(),owner:'me',ownerName:'나',title:d.title.trim(),subtitle:d.subtitle.trim(),theme:d.theme,period:d.period.trim(),template:d.template,photos:d.photos.slice(),
+      blocks:cleanBlocks(d.blocks),
+      partnerId:d.partnerId,verified:d.verified,consent:!!(d.partnerId&&d.consent),visibility:d.visibility,review:d.visibility==='public'?'pending':'none',
+      link:d.visibility==='link'?{token:token(),exp:'30일',pw:false,revoked:0}:null,seriesPrev:d.seriesPrev,at:now().split(' ').slice(0,2).join(' ')});
+    if(d.codeOk){S.partners.forEach(x=>x.codes.forEach(k=>{if(k.code===d.code) k.used=true;}));}
+    S.pictorials.push(p);
+    log(`화보 생성 · 「${p.title}」 ${{private:'비공개',link:'링크 공유',public:'공개 신청'}[p.visibility]}`);
+    S.draft=null;S.err='';S.stack=[];
+    if(S.tab!=='mine'){S.tab='mine';try{history.replaceState(null,'','#mine');}catch(err){}}
+    push({t:'manage',id:p.id});
+    toast(p.visibility==='public'?'화보를 만들고 공개를 신청했어요. 운영 탭에서 심사해 보세요.':'화보를 만들었어요.');},
+  issueCode:()=>{const pt=partner(S.partnerId);const pre=pt.codes[0].code.split('-')[0];const c=`${pre}-${Math.random().toString(36).slice(2,6).toUpperCase()}`;pt.codes.push({code:c,used:false});render();toast(`초대코드 ${c}를 발급했어요.`);},
+  adminTab:el=>{S.adminTab=el.dataset.v;render();},
+  approve:el=>{const p=byId(el.dataset.id);p.review='approved';log(`심사 승인 · 「${p.title}」`);delete S.checks[p.id];render();toast('승인했어요. 둘러보기에 노출돼요.');},
+  reject:el=>{const p=byId(el.dataset.id);const r=document.getElementById('rej-'+p.id).value;p.review='rejected';p.rejectReason=r;log(`심사 반려 · 「${p.title}」 ${r}`);delete S.checks[p.id];render();toast('반려했어요. 공급자에게 사유가 보여요.');},
+  restore:el=>{const r=S.reports.find(x=>x.id===el.dataset.id);const p=byId(r.pid);if(p) p.hidden=false;r.status='문제없음 · 복구';log(`신고 처리 · 「${p?p.title:''}」 복구`);render();},
+  purge:el=>{const r=S.reports.find(x=>x.id===el.dataset.id);const p=byId(r.pid);S.pictorials=S.pictorials.filter(x=>x.id!==r.pid);r.status='영구 삭제 · 계정 제재';log(`신고 처리 · 「${p?p.title:''}」 영구 삭제, 계정 제재`);render();}
+};
+
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el) return;const f=A[el.dataset.act];if(f){e.preventDefault();f(el);}});
+document.addEventListener('input',e=>{const el=e.target;if(el.dataset.f&&S.draft){setPath(S.draft,el.dataset.f,el.type==='checkbox'?el.checked:el.value);if(el.dataset.f==='pledge'&&S.err){S.err='';render();}}});
+document.addEventListener('change',e=>{const el=e.target;
+  if(el.dataset.chg==='partner'){S.partnerId=el.value;render();}
+  else if(el.dataset.chg==='linkExp'){byId(el.dataset.id).link.exp=el.value;toast(`링크 만료를 ${el.value}로 바꿨어요.`);}
+  else if(el.dataset.chg==='files'){const d=S.draft;const files=Array.from(el.files||[]).slice(0,20-d.photos.length);files.forEach(f=>d.photos.push({src:URL.createObjectURL(f)}));S.err='';render();}
+  else if(el.dataset.chk){const [id,i]=el.dataset.chk.split(':');(S.checks[id]=S.checks[id]||[])[Number(i)]=el.checked;render();}
+  else if(el.dataset.pick){const p=byId(el.dataset.pick);p.pick=el.checked;log(`큐레이션 · 「${p.title}」 에디터 픽 ${el.checked?'지정':'해제'}`);toast(el.checked?'에디터 픽으로 걸었어요.':'에디터 픽에서 내렸어요.');}
+  else if(el.dataset.consent){const p=byId(el.dataset.consent);p.consent=el.checked;log(`파트너 노출 동의 ${el.checked?'':'철회 '}· 「${p.title}」`);toast(el.checked?'파트너 페이지 노출에 동의했어요.':'동의를 철회했어요. 파트너 페이지에서 바로 빠졌어요.');}
+  else if(el.dataset.linkpw){const p=byId(el.dataset.linkpw);p.link.pw=el.checked;toast(el.checked?'비밀번호를 걸었어요. 실서비스에서는 여기서 비밀번호를 정해요.':'비밀번호를 풀었어요.');}
+});
+document.addEventListener('submit',e=>{if(e.target.id!=='inq') return;e.preventDefault();const t=top();const fd=new FormData(e.target);
+  const name=String(fd.get('name')||'').trim(),contact=String(fd.get('contact')||'').trim(),msg=String(fd.get('msg')||'').trim();
+  if(!name||!contact){S.err='이름과 연락처를 적어주세요.';render();return;}
+  if(!fd.get('agree')){S.err='연락처를 파트너에게 전달하려면 동의가 필요해요.';render();return;}
+  S.leads.push({id:'l'+Date.now(),partnerId:t.id,from:t.from,name,contact,msg:msg||'(내용 없음)',at:now(),read:false});
+  S.err='';const pt=partner(t.id);pop();toast(`문의를 보냈어요. ${pt.name}에서 연락드릴 거예요.`);});
+document.addEventListener('scroll',e=>{if(e.target&&e.target.id==='pages'){const pg=e.target;const i=Math.round(pg.scrollLeft/pg.clientWidth);S.pageIdx=i;const lab=document.getElementById('pgi');if(lab) lab.textContent=`${i+1} / ${pg.children.length}`;}},true);
+document.addEventListener('contextmenu',e=>{if(e.target.closest('[data-nosave]')) e.preventDefault();});
+document.addEventListener('dragstart',e=>{if(e.target.closest('[data-nosave]')) e.preventDefault();});
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.includes(h)){S.tab=h;S.stack=[];S.err='';render();window.scrollTo(0,0);}});
+render();
+})();
+</script>
