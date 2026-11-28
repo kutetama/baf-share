@@ -197,15 +197,18 @@ export async function setPartnerConsent(id: string, consent: boolean): Promise<R
  * 그다음 Storage 객체(원본 포함)를 지운다.
  * TODO(출시 전): CDN 캐시 무효화, 백업 포함 30일 내 파기 절차 문서화
  */
-export async function deletePictorial(id: string): Promise<Result> {
+export async function deletePictorial(id: string): Promise<Result<{ cleanupFailed: boolean }>> {
   const own = await ownPictorial(id);
   if (!own) return NOT_FOUND;
   const { data: photos } = await own.supabase.from("pictorial_photos").select("storage_path").eq("pictorial_id", id);
   const { error } = await own.supabase.from("pictorials").delete().eq("id", id);
   if (error) return { ok: false, error: "삭제하지 못했어요." };
   const prefixes = (photos ?? []).map((x: { storage_path: string }) => x.storage_path);
-  const rm = await removePhotoObjects(own.supabase, prefixes);
-  if (rm.error) console.error("[deletePictorial] storage cleanup failed", id, rm.error.message);
+  // 화보는 이미 안 보이므로 실패해도 되돌리지 않는다. 한 번 더 시도하고, 그래도 안 되면 사용자에게 알린다.
+  let rm = await removePhotoObjects(own.supabase, prefixes);
+  if (rm.error) rm = await removePhotoObjects(own.supabase, prefixes);
+  if (rm.error) console.error("[deletePictorial] storage cleanup failed", id, prefixes, rm.error.message);
+  // TODO(출시 전): 화보 행이 없는 Storage 폴더를 주기적으로 지우는 정리 작업 (업로드 이탈분과 함께)
   revalidatePath("/me");
-  return { ok: true };
+  return { ok: true, cleanupFailed: Boolean(rm.error) };
 }

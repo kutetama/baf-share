@@ -247,7 +247,7 @@ export function ManagePanel({ p, partnerName, link, revokedCount }: Props) {
                   start(async () => {
                     const r = await deletePictorial(p.id);
                     if (!r.ok) setErr(r.error);
-                    else router.replace("/me");
+                    else router.replace(r.cleanupFailed ? "/me?deleted=partial" : "/me?deleted=1");
                   })
                 }
               >

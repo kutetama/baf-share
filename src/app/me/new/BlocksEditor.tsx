@@ -132,7 +132,8 @@ function BlockFields({ b, onChange }: { b: Block; onChange: (b: Block) => void }
     case "qa": {
       const toggle = (q: string) => {
         const i = b.items.findIndex((x) => x.q === q);
-        onChange({ ...b, items: i >= 0 ? b.items.filter((_, k) => k !== i) : [...b.items, { q, a: "" }] });
+        if (i >= 0) onChange({ ...b, items: b.items.filter((_, k) => k !== i) });
+        else if (b.items.length < LIMITS.qaItems) onChange({ ...b, items: [...b.items, { q, a: "" }] });
       };
       const add = () => {
         const q = customQ.trim();
@@ -140,6 +141,7 @@ function BlockFields({ b, onChange }: { b: Block; onChange: (b: Block) => void }
         onChange({ ...b, items: [...b.items, { q, a: "" }] });
         setCustomQ("");
       };
+      const full = b.items.length >= LIMITS.qaItems;
       const setItem = (qi: number, k: "q" | "a", v: string) =>
         onChange({ ...b, items: b.items.map((x, i) => (i === qi ? { ...x, [k]: v } : x)) });
       return (
@@ -148,7 +150,14 @@ function BlockFields({ b, onChange }: { b: Block; onChange: (b: Block) => void }
             {QUESTION_PRESETS.map((q) => {
               const on = b.items.some((x) => x.q === q);
               return (
-                <button key={q} type="button" className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => toggle(q)}>
+                <button
+                  key={q}
+                  type="button"
+                  className={`chip ${on ? "on" : ""}`}
+                  aria-pressed={on}
+                  onClick={() => toggle(q)}
+                  disabled={!on && full}
+                >
                   {q}
                 </button>
               );
@@ -169,10 +178,11 @@ function BlockFields({ b, onChange }: { b: Block; onChange: (b: Block) => void }
               aria-label="직접 쓴 질문"
               maxLength={LIMITS.question}
             />
-            <button type="button" className="btn sm" onClick={add} style={{ flex: "none" }}>
+            <button type="button" className="btn sm" onClick={add} style={{ flex: "none" }} disabled={full}>
               추가
             </button>
           </div>
+          {full && <span className="small muted">질문은 {LIMITS.qaItems}개까지 넣을 수 있어요.</span>}
           {b.items.map((x, qi) => (
             <div className="qa-item" key={qi}>
               <div className="row" style={{ flexWrap: "nowrap" }}>

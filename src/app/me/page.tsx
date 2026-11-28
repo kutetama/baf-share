@@ -8,7 +8,8 @@ import { listMyPictorials } from "@/lib/pictorials";
 import { getServerClient, getUserId } from "@/lib/supabase/server";
 
 
-export default async function MinePage() {
+export default async function MinePage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
+  const { deleted } = await searchParams;
   const supabase = await getServerClient();
   const uid = await getUserId(supabase);
   if (!uid) redirect("/login?next=/me");
@@ -17,6 +18,16 @@ export default async function MinePage() {
 
   return (
     <Shell>
+      {deleted === "partial" && (
+        <p className="err" role="alert">
+          화보를 지웠어요. 다만 사진 파일 일부를 저장소에서 지우지 못했어요. 화면에는 나오지 않으며 정리 작업에서 지울 예정이에요.
+        </p>
+      )}
+      {deleted === "1" && (
+        <p className="okmsg" role="status">
+          화보와 사진 원본까지 모두 지웠어요.
+        </p>
+      )}
       <section>
         <div className="row between">
           <h1>내 화보</h1>
