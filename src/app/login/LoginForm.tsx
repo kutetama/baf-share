@@ -1,19 +1,19 @@
 "use client";
 import { useActionState, useState } from "react";
-import { sendMagicLink, signIn, signUp, type AuthState } from "./actions";
+import { sendMagicLink, signIn, type AuthState } from "./actions";
 
-type Mode = "signin" | "signup" | "magic";
+// 파일럿 동안 가입은 닫혀 있다 (오너 계정만). 계정 만들기는 README "오너 계정 만들기".
+type Mode = "signin" | "magic";
 
 export function LoginForm({ next }: { next: string }) {
   const [mode, setMode] = useState<Mode>("signin");
-  const action = mode === "signin" ? signIn : mode === "signup" ? signUp : sendMagicLink;
+  const action = mode === "signin" ? signIn : sendMagicLink;
   return (
     <>
       <div className="seg" role="group" aria-label="로그인 방법">
         {(
           [
-            ["signin", "로그인"],
-            ["signup", "가입"],
+            ["signin", "비밀번호"],
             ["magic", "메일 링크"],
           ] as [Mode, string][]
         ).map(([m, l]) => (
@@ -24,6 +24,7 @@ export function LoginForm({ next }: { next: string }) {
       </div>
       {/* key 로 모드마다 폼 상태를 새로 */}
       <AuthForm key={mode} mode={mode} action={action} next={next} />
+      <p className="small muted">지금은 파일럿 기간이라 새 가입을 받지 않아요.</p>
     </>
   );
 }
@@ -41,24 +42,14 @@ function AuthForm({
   return (
     <form action={formAction} className="authcard" noValidate>
       <input type="hidden" name="next" value={next} />
-      {mode === "signup" && (
-        <label className="field">
-          <span>
-            이름 <small>화보에 표시돼요 · 선택</small>
-          </span>
-          <input type="text" name="display_name" maxLength={30} autoComplete="nickname" />
-        </label>
-      )}
       <label className="field">
         <span>이메일</span>
         <input type="email" name="email" required autoComplete="email" inputMode="email" />
       </label>
-      {mode !== "magic" && (
+      {mode === "signin" && (
         <label className="field">
-          <span>
-            비밀번호 {mode === "signup" && <small>8자 이상</small>}
-          </span>
-          <input type="password" name="password" required autoComplete={mode === "signup" ? "new-password" : "current-password"} />
+          <span>비밀번호</span>
+          <input type="password" name="password" required autoComplete="current-password" />
         </label>
       )}
       {state.error && (
@@ -72,7 +63,7 @@ function AuthForm({
         </p>
       )}
       <button className="btn primary block" type="submit" disabled={pending}>
-        {pending ? "잠시만요…" : mode === "signin" ? "로그인" : mode === "signup" ? "가입하기" : "로그인 링크 받기"}
+        {pending ? "잠시만요…" : mode === "signin" ? "로그인" : "로그인 링크 받기"}
       </button>
       {mode === "magic" && <p className="small muted">비밀번호 없이, 메일로 받은 링크를 누르면 로그인돼요.</p>}
     </form>

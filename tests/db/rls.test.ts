@@ -330,6 +330,104 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
     });
   });
 
+  describe("다시 공개할 때의 심사 (승인 뒤 내용이 바뀐 경우만 재심사)", () => {
+    const review = async (id: string) =>
+      (await admin.from("pictorials").select("review, content_hash, approved_content_hash, approved_at").eq("id", id).single()).data!;
+    let id: string;
+    beforeAll(async () => {
+      const r = await createPictorial(A, { visibility: "public" });
+      expect(r.error).toBeNull();
+      id = r.id;
+      await admin.from("pictorials").update({ review: "approved" }).eq("id", id);
+    });
+
+    it("승인하면 그 시점 내용 지문과 승인 시각이 남는다", async () => {
+      const r = await review(id);
+      expect(r.review).toBe("approved");
+      expect(r.content_hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(r.approved_content_hash).toBe(r.content_hash);
+      expect(r.approved_at).not.toBeNull();
+    });
+    it("사용자는 지문·승인 칸을 못 쓴다", async () => {
+      for (const patch of [{ approved_content_hash: "x" }, { content_hash: "x" }, { approved_at: new Date().toISOString() }]) {
+        const { error } = await A.c.from("pictorials").update(patch).eq("id", id);
+        expect(error?.code, JSON.stringify(patch)).toBe("42501");
+      }
+    });
+    it("내용이 그대로면 내렸다 다시 공개해도 바로 노출된다", async () => {
+      await A.c.from("pictorials").update({ visibility: "private" }).eq("id", id);
+      expect((await review(id)).review).toBe("approved");
+      await A.c.from("pictorials").update({ visibility: "public" }).eq("id", id);
+      expect((await review(id)).review).toBe("approved");
+      expect((await anon.from("pictorials").select("id").eq("id", id)).data).toHaveLength(1);
+    });
+    it("공개를 내린 사이 블록이 바뀌면 다시 공개할 때 심사 대기", async () => {
+      await A.c.from("pictorials").update({ visibility: "private" }).eq("id", id);
+      await admin.from("pictorials").update({ blocks: [{ type: "quote", body: "바뀐 한 줄" }] }).eq("id", id);
+      expect((await review(id)).review).toBe("none");
+      await A.c.from("pictorials").update({ visibility: "public" }).eq("id", id);
+      expect((await review(id)).review).toBe("pending");
+      expect((await anon.from("pictorials").select("id").eq("id", id)).data).toEqual([]);
+    });
+    it("승인된 내용으로 되돌리면 다시 심사 없이 노출된다", async () => {
+      await admin.from("pictorials").update({ blocks: [] }).eq("id", id);
+      expect((await review(id)).review).toBe("approved");
+    });
+    it("커버(제목·템플릿)가 바뀌면 공개 중이어도 바로 심사 대기로 내려간다", async () => {
+      await admin.from("pictorials").update({ template: "docu" }).eq("id", id);
+      expect((await review(id)).review).toBe("pending");
+      await admin.from("pictorials").update({ template: "cover" }).eq("id", id);
+      expect((await review(id)).review).toBe("approved");
+      await admin.from("pictorials").update({ subtitle: "새 부제" }).eq("id", id);
+      expect((await review(id)).review).toBe("pending");
+      await admin.from("pictorials").update({ subtitle: "" }).eq("id", id);
+      expect((await review(id)).review).toBe("approved");
+    });
+    it("사진 순서가 바뀌거나 사진이 빠지면 재심사, 되돌리면 승인 유지", async () => {
+      const { data: ph } = await admin.from("pictorial_photos").select("id, position").eq("pictorial_id", id).order("position");
+      // 첫 사진(커버)과 둘째 자리를 맞바꾼다
+      await admin.from("pictorial_photos").update({ position: 19 }).eq("id", ph![0].id);
+      await admin.from("pictorial_photos").update({ position: 0 }).eq("id", ph![1].id);
+      await admin.from("pictorial_photos").update({ position: 1 }).eq("id", ph![0].id);
+      expect((await review(id)).review).toBe("pending");
+      await admin.from("pictorial_photos").update({ position: 19 }).eq("id", ph![1].id);
+      await admin.from("pictorial_photos").update({ position: 0 }).eq("id", ph![0].id);
+      await admin.from("pictorial_photos").update({ position: 1 }).eq("id", ph![1].id);
+      expect((await review(id)).review).toBe("approved");
+      const { data: removed } = await admin.from("pictorial_photos").delete().eq("id", ph![2].id).select();
+      expect((await review(id)).review).toBe("pending");
+      await admin.from("pictorial_photos").insert(removed![0]);
+      expect((await review(id)).review).toBe("approved");
+    });
+    it("공개 범위·파트너 동의·비노출은 내용이 아니라 재심사하지 않는다", async () => {
+      await A.c.from("pictorials").update({ partner_consent: true }).eq("id", id);
+      await admin.from("pictorials").update({ hidden: true }).eq("id", id);
+      await admin.from("pictorials").update({ hidden: false }).eq("id", id);
+      expect((await review(id)).review).toBe("approved");
+    });
+    it("운영자가 반려하면 승인 지문이 지워져 같은 내용이어도 다시 심사", async () => {
+      await admin.from("pictorials").update({ subtitle: "고침" }).eq("id", id);
+      await admin.from("pictorials").update({ review: "rejected", reject_reason: "테스트" }).eq("id", id);
+      expect((await review(id)).approved_content_hash).toBeNull();
+      await admin.from("pictorials").update({ subtitle: "" }).eq("id", id);
+      expect((await review(id)).review).toBe("pending");
+    });
+  });
+
+  describe("가입 닫힘 (파일럿)", () => {
+    it("익명이 이메일로 가입할 수 없다", async () => {
+      const c = createClient(URL_, ANON, opts);
+      const { data, error } = await c.auth.signUp({ email: `new-${run}@example.com`, password: PW });
+      expect(error).not.toBeNull();
+      expect(data.user).toBeNull();
+    });
+    it("메일 링크로도 새 계정이 생기지 않는다", async () => {
+      const c = createClient(URL_, ANON, opts);
+      const { error } = await c.auth.signInWithOtp({ email: `otp-${run}@example.com`, options: { shouldCreateUser: true } });
+      expect(error).not.toBeNull();
+    });
+  });
+
   describe("감사 로그 (NFR-07)", () => {
     it("공개 범위 변경과 링크 재발급이 남는다", async () => {
       const { data } = await admin.from("audit_log").select("action, actor_id, detail").eq("pictorial_id", pid);
