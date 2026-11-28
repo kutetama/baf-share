@@ -16,7 +16,8 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:status": "supabase status",
-    "env:local": "node scripts/write-env.mjs"
+    "env:local": "node scripts/write-env.mjs",
+    "owner:create": "node scripts/create-owner.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

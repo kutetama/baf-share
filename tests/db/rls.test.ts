@@ -414,6 +414,20 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
     });
   });
 
+  describe("가입 닫힘 (파일럿)", () => {
+    it("익명이 이메일로 가입할 수 없다", async () => {
+      const c = createClient(URL_, ANON, opts);
+      const { data, error } = await c.auth.signUp({ email: `new-${run}@example.com`, password: PW });
+      expect(error).not.toBeNull();
+      expect(data.user).toBeNull();
+    });
+    it("메일 링크로도 새 계정이 생기지 않는다", async () => {
+      const c = createClient(URL_, ANON, opts);
+      const { error } = await c.auth.signInWithOtp({ email: `otp-${run}@example.com`, options: { shouldCreateUser: true } });
+      expect(error).not.toBeNull();
+    });
+  });
+
   describe("감사 로그 (NFR-07)", () => {
     it("공개 범위 변경과 링크 재발급이 남는다", async () => {
       const { data } = await admin.from("audit_log").select("action, actor_id, detail").eq("pictorial_id", pid);
