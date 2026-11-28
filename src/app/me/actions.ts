@@ -1,0 +1,208 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { blocksSchema, cleanBlocks } from "@/lib/blocks";
+import { PERIOD_MAX, PHOTO_MAX, PHOTO_MIN, SUBTITLE_MAX, TEMPLATE_KEYS, TITLE_MAX } from "@/lib/constants";
+import { isUuid, photoPrefix, processOriginal, removePhotoObjects } from "@/lib/photos";
+import { getServerClient, getUserId } from "@/lib/supabase/server";
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+async function requireUser() {
+  const supabase = await getServerClient();
+  const uid = await getUserId(supabase);
+  return { supabase, uid };
+}
+
+const AUTH_ERR = { ok: false as const, error: "로그인이 필요해요. 다시 로그인해 주세요." };
+
+// ---------------------------------------------------------------------------
+// 사진: 브라우저가 원본을 Storage 에 올린 뒤 부른다 → 축소본·썸네일 생성
+// ---------------------------------------------------------------------------
+export async function processPhoto(draftId: string, photoId: string): Promise<Result<{ width: number; height: number }>> {
+  if (!isUuid(draftId) || !isUuid(photoId)) return { ok: false, error: "잘못된 요청이에요." };
+  const { supabase, uid } = await requireUser();
+  if (!uid) return AUTH_ERR;
+  const r = await processOriginal(supabase, photoPrefix(uid, draftId, photoId));
+  return r.ok ? { ok: true, width: r.width, height: r.height } : r;
+}
+
+/** 만들기 전에 뺀 사진의 Storage 객체 지우기 */
+export async function discardPhoto(draftId: string, photoId: string): Promise<Result> {
+  if (!isUuid(draftId) || !isUuid(photoId)) return { ok: false, error: "잘못된 요청이에요." };
+  const { supabase, uid } = await requireUser();
+  if (!uid) return AUTH_ERR;
+  // 이미 화보에 묶인 사진이면 건드리지 않는다
+  const { data } = await supabase.from("pictorials").select("id").eq("id", draftId).maybeSingle();
+  if (data) return { ok: true };
+  await removePhotoObjects(supabase, [photoPrefix(uid, draftId, photoId)]);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// 초대코드 확인 (소모하지 않음)
+// ---------------------------------------------------------------------------
+export async function checkInviteCode(code: string): Promise<Result<{ partnerName: string; code: string }>> {
+  const c = String(code ?? "").trim().toUpperCase();
+  if (!c) return { ok: false, error: "초대코드를 적어주세요." };
+  const { supabase, uid } = await requireUser();
+  if (!uid) return AUTH_ERR;
+  const { data, error } = await supabase.rpc("check_invite_code", { p_code: c });
+  if (error) return { ok: false, error: "코드를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." };
+  const r = data as { status: string; partner?: { name: string } };
+  if (r.status === "used") return { ok: false, error: "이미 사용된 코드예요. 코드는 고객 한 명당 한 번만 쓸 수 있어요." };
+  if (r.status !== "ok" || !r.partner)
+    return { ok: false, error: "코드를 찾을 수 없어요. 스튜디오에서 받은 코드를 확인해 주세요." };
+  return { ok: true, partnerName: r.partner.name, code: c };
+}
+
+// ---------------------------------------------------------------------------
+// 화보 만들기
+// ---------------------------------------------------------------------------
+const createSchema = z.object({
+  id: z.uuid(),
+  template: z.enum(TEMPLATE_KEYS as [string, ...string[]]),
+  title: z.string().trim().min(1, "커버 문구를 적어주세요.").max(TITLE_MAX),
+  subtitle: z.string().trim().max(SUBTITLE_MAX),
+  theme: z.string().trim().max(30),
+  period: z.string().trim().max(PERIOD_MAX),
+  pledge: z.literal(true, { error: "본인 서약에 동의해야 화보를 만들 수 있어요." }),
+  visibility: z.enum(["private", "link", "public"]),
+  inviteCode: z.string().trim().toUpperCase().max(32).optional(),
+  partnerConsent: z.boolean().optional(),
+  seriesPrevId: z.uuid().nullable().optional(),
+  blocks: z.unknown(),
+  photos: z
+    .array(z.object({ id: z.uuid(), width: z.number().int().nullable(), height: z.number().int().nullable() }))
+    .min(PHOTO_MIN, `사진을 ${PHOTO_MIN}장 이상 올려주세요.`)
+    .max(PHOTO_MAX, `사진은 ${PHOTO_MAX}장까지 올릴 수 있어요.`),
+});
+export type CreateInput = z.input<typeof createSchema>;
+
+const RPC_ERRORS: Record<string, string> = {
+  invite_code_invalid: "초대코드를 쓸 수 없어요. 이미 사용됐거나 잘못된 코드예요.",
+  photo_missing: "올리지 못한 사진이 있어요. 사진 단계에서 다시 올려주세요.",
+  photo_count: `사진은 ${PHOTO_MIN}장부터 ${PHOTO_MAX}장까지예요.`,
+};
+
+export async function createPictorial(input: CreateInput): Promise<Result<{ id: string }>> {
+  const parsed = createSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "입력을 확인해 주세요." };
+  const d = parsed.data;
+  const blocks = cleanBlocks(d.blocks);
+  if (!blocksSchema.safeParse(blocks).success) return { ok: false, error: "이야기 블록을 확인해 주세요." };
+
+  const { supabase, uid } = await requireUser();
+  if (!uid) return AUTH_ERR;
+
+  const { data, error } = await supabase.rpc("create_pictorial", {
+    p: {
+      id: d.id,
+      title: d.title,
+      subtitle: d.subtitle,
+      theme: d.theme,
+      period: d.period,
+      template: d.template,
+      visibility: d.visibility,
+      blocks,
+      series_prev_id: d.seriesPrevId ?? null,
+      invite_code: d.inviteCode || null,
+      partner_consent: !!d.partnerConsent,
+      photos: d.photos.map((x) => ({
+        id: x.id,
+        storage_path: photoPrefix(uid, d.id, x.id),
+        width: x.width,
+        height: x.height,
+      })),
+    },
+  });
+  if (error) {
+    const key = Object.keys(RPC_ERRORS).find((k) => error.message.includes(k));
+    if (!key) console.error("[createPictorial] rpc failed", error.code, error.message);
+    return { ok: false, error: key ? RPC_ERRORS[key] : "화보를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요." };
+  }
+  revalidatePath("/me");
+  return { ok: true, id: data as string };
+}
+
+// ---------------------------------------------------------------------------
+// 관리: 공개 범위 · 공유 링크 · 파트너 노출 동의 · 삭제
+// ---------------------------------------------------------------------------
+async function ownPictorial(id: string) {
+  if (!isUuid(id)) return null;
+  const { supabase, uid } = await requireUser();
+  if (!uid) return null;
+  const { data } = await supabase.from("pictorials").select("id, owner_id, visibility").eq("id", id).eq("owner_id", uid).maybeSingle();
+  return data ? { supabase, uid, p: data as { id: string; owner_id: string; visibility: string } } : null;
+}
+
+const NOT_FOUND = { ok: false as const, error: "화보를 찾을 수 없어요." };
+
+export async function setVisibility(id: string, visibility: "private" | "link" | "public"): Promise<Result> {
+  if (!["private", "link", "public"].includes(visibility)) return { ok: false, error: "잘못된 요청이에요." };
+  const own = await ownPictorial(id);
+  if (!own) return NOT_FOUND;
+  const { error } = await own.supabase.from("pictorials").update({ visibility }).eq("id", id);
+  if (error) return { ok: false, error: "공개 범위를 바꾸지 못했어요." };
+  if (visibility === "link") await own.supabase.rpc("ensure_share_link", { p_pictorial: id });
+  revalidatePath(`/me/p/${id}`);
+  revalidatePath("/me");
+  return { ok: true };
+}
+
+export async function reissueLink(id: string): Promise<Result> {
+  const own = await ownPictorial(id);
+  if (!own) return NOT_FOUND;
+  const { error } = await own.supabase.rpc("reissue_share_link", { p_pictorial: id });
+  if (error) return { ok: false, error: "링크를 다시 발급하지 못했어요." };
+  revalidatePath(`/me/p/${id}`);
+  return { ok: true };
+}
+
+export async function setLinkExpiry(id: string, days: number | null): Promise<Result> {
+  if (days !== null && ![7, 30, 90].includes(days)) return { ok: false, error: "잘못된 요청이에요." };
+  const own = await ownPictorial(id);
+  if (!own) return NOT_FOUND;
+  const { error } = await own.supabase.rpc("set_share_link_expiry", { p_pictorial: id, p_days: days });
+  if (error) return { ok: false, error: "만료를 바꾸지 못했어요." };
+  revalidatePath(`/me/p/${id}`);
+  return { ok: true };
+}
+
+export async function setLinkPassword(id: string, password: string | null): Promise<Result> {
+  if (password !== null && (password.length < 4 || password.length > 64))
+    return { ok: false, error: "비밀번호는 4~64자로 정해주세요." };
+  const own = await ownPictorial(id);
+  if (!own) return NOT_FOUND;
+  const { error } = await own.supabase.rpc("set_share_link_password", { p_pictorial: id, p_password: password });
+  if (error) return { ok: false, error: "비밀번호를 바꾸지 못했어요." };
+  revalidatePath(`/me/p/${id}`);
+  return { ok: true };
+}
+
+export async function setPartnerConsent(id: string, consent: boolean): Promise<Result> {
+  const own = await ownPictorial(id);
+  if (!own) return NOT_FOUND;
+  const { error } = await own.supabase.from("pictorials").update({ partner_consent: !!consent }).eq("id", id);
+  if (error) return { ok: false, error: "동의 상태를 바꾸지 못했어요." };
+  revalidatePath(`/me/p/${id}`);
+  return { ok: true };
+}
+
+/**
+ * NFR-04: 삭제하면 바로 비노출. 행을 먼저 지워(공유 링크·사진 행은 cascade) 즉시 안 보이게 하고,
+ * 그다음 Storage 객체(원본 포함)를 지운다.
+ * TODO(출시 전): CDN 캐시 무효화, 백업 포함 30일 내 파기 절차 문서화
+ */
+export async function deletePictorial(id: string): Promise<Result> {
+  const own = await ownPictorial(id);
+  if (!own) return NOT_FOUND;
+  const { data: photos } = await own.supabase.from("pictorial_photos").select("storage_path").eq("pictorial_id", id);
+  const { error } = await own.supabase.from("pictorials").delete().eq("id", id);
+  if (error) return { ok: false, error: "삭제하지 못했어요." };
+  const prefixes = (photos ?? []).map((x: { storage_path: string }) => x.storage_path);
+  const rm = await removePhotoObjects(own.supabase, prefixes);
+  if (rm.error) console.error("[deletePictorial] storage cleanup failed", id, rm.error.message);
+  revalidatePath("/me");
+  return { ok: true };
+}
