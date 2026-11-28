@@ -6,7 +6,8 @@ import { ToastProvider } from "@/components/Toast";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TEMPLATES } from "@/lib/constants";
 import { isUuid, signPhotoUrls } from "@/lib/photos";
-import { getActiveShareLink, getPhotos, getReadablePictorial } from "@/lib/pictorials";
+import { OwnerCheers } from "@/components/OwnerCheers";
+import { getActiveShareLink, getMyStats, getPhotos, getReadablePictorial } from "@/lib/pictorials";
 import { getServerClient, getUserId } from "@/lib/supabase/server";
 import { ManagePanel } from "./ManagePanel";
 
@@ -32,10 +33,11 @@ export default async function ManagePage({
   const p = await getReadablePictorial(supabase, id);
   if (!p || p.owner_id !== uid) notFound();
 
-  const [photos, { link, revokedCount }, partner] = await Promise.all([
+  const [photos, { link, revokedCount }, partner, stats] = await Promise.all([
     getPhotos(supabase, id),
     getActiveShareLink(supabase, id),
     p.partner_id ? supabase.from("partners").select("name").eq("id", p.partner_id).maybeSingle() : Promise.resolve({ data: null }),
+    getMyStats(supabase),
   ]);
   const [cover] = await signPhotoUrls(supabase, photos.slice(0, 1).map((x) => x.storage_path), "thumb");
 
@@ -73,6 +75,9 @@ export default async function ManagePage({
               </Link>
             )}
           </div>
+        </section>
+        <section>
+          <OwnerCheers stats={stats.get(p.id) ?? { views: 0, cheers: { steady: 0, inspired: 0, support: 0 } }} />
         </section>
         <ManagePanel
           p={{

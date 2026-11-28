@@ -30,3 +30,25 @@ export const PHOTO_MAX = 20;
 export const TITLE_MAX = 30;
 export const SUBTITLE_MAX = 40;
 export const PERIOD_MAX = 20;
+
+// FR-14: 정해진 응원 버튼만. 외모 평가성 반응은 없다. 키는 DB(cheers.kind)와 같다.
+export const CHEERS = [
+  { key: "steady", label: "꾸준함 인정" },
+  { key: "inspired", label: "자극받았어요" },
+  { key: "support", label: "끝까지 응원" },
+] as const;
+export type CheerKind = (typeof CHEERS)[number]["key"];
+export const CHEER_KEYS = CHEERS.map((c) => c.key) as CheerKind[];
+
+// FR-08: 신고 사유. 키는 DB(reports.reason)와 같다.
+export const REPORT_REASONS = [
+  { key: "unauthorized", label: "내 사진이 무단으로 올라왔어요" },
+  { key: "minor", label: "미성년자로 보여요" },
+  { key: "guideline", label: "가이드라인 위반이에요" },
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number]["key"];
+
+export const PARTNER_KIND: Record<string, string> = {
+  studio: "바디프로필 스튜디오",
+  gym: "헬스장·PT 센터",
+};

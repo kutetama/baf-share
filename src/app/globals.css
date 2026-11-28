@@ -277,3 +277,16 @@ a{color:inherit}
 .qa>div+div dt{margin-top:12px}
 a.li,a.iconbtn,a.card,a.pick{text-decoration:none;color:inherit}
 a.iconbtn{display:inline-flex;align-items:center}
+
+/* 2차 슬라이스: 아래 탭 · 탐색 · 운영 */
+.app.hasnav{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+.app.hasnav .toast{bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+.tabs a{flex:none;padding:8px 10px;font-size:14px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none;white-space:nowrap}
+.tabs a.on{color:var(--ink);border-bottom-color:var(--ink);font-weight:700}
+a.chip{text-decoration:none;color:inherit}
+.thumb .badge{position:absolute;left:8px;top:8px}
+.evidence{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.evidence img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:8px;display:block;background:var(--soft)}
+.cheer[disabled]{opacity:.6;cursor:default}
+.codeval{font-family:var(--f-display);letter-spacing:.06em;font-weight:700}
+@media (min-width:768px){.pick{flex-basis:58%}}

@@ -16,7 +16,7 @@ function Photo({ url }: { url: string | null | undefined }) {
   return <img className="photo" src={url} alt="" draggable={false} decoding="async" />;
 }
 
-function PageView({ m, pg, mode }: { m: ViewerModel; pg: Page; mode: ViewerMode }) {
+function PageView({ m, pg, mode, end }: { m: ViewerModel; pg: Page; mode: ViewerMode; end?: React.ReactNode }) {
   const total = m.photos.length;
   if (pg.k === "cover") {
     if (m.template === "gallery")
@@ -98,7 +98,7 @@ function PageView({ m, pg, mode }: { m: ViewerModel; pg: Page; mode: ViewerMode 
     );
   }
   if (pg.k === "block") return <BlockPage b={m.blocks[pg.bi]} m={m} />;
-  return <EndPage m={m} mode={mode} />;
+  return <EndPage m={m} mode={mode} end={end} />;
 }
 
 function BlockPage({ b, m }: { b: Block; m: ViewerModel }) {
@@ -181,15 +181,13 @@ function BlockPage({ b, m }: { b: Block; m: ViewerModel }) {
   }
 }
 
-function EndPage({ m, mode }: { m: ViewerModel; mode: ViewerMode }) {
+function EndPage({ m, mode, end }: { m: ViewerModel; mode: ViewerMode; end?: React.ReactNode }) {
   const seriesHref = (id: string) => `/p/${id}`;
+  const reader = mode === "public" || mode === "link";
   return (
     <div className="pg endpg">
       <p className="eyebrow">끝까지 봐주셔서 고마워요</p>
-      {/* TODO(응원 슬라이스, FR-14): 정해진 응원 버튼 3개. 숫자는 주인에게만 */}
-      {mode === "owner" && (
-        <p className="small muted">내 화보 미리보기예요. 응원 버튼과 조회 수는 다음 단계에서 붙어요.</p>
-      )}
+      {end}
       {m.partner && (
         <div className="pcard">
           <span className="small muted">이 화보를 촬영한 곳</span>
@@ -197,7 +195,19 @@ function EndPage({ m, mode }: { m: ViewerModel; mode: ViewerMode }) {
           <span className="small muted">
             {[m.partner.area, m.partner.priceRange].filter(Boolean).join(" · ")}
           </span>
-          {/* TODO(리드 슬라이스, FR-11): '이 스튜디오 문의' · '스튜디오 보기' 버튼 */}
+          <div className="row">
+            {reader && (
+              <Link
+                className="btn sm primary"
+                href={`/partners/${m.partner.slug}/inquire${mode === "public" ? `?from=${m.id}` : ""}`}
+              >
+                이 스튜디오 문의
+              </Link>
+            )}
+            <Link className="btn sm" href={`/partners/${m.partner.slug}`}>
+              스튜디오 보기
+            </Link>
+          </div>
         </div>
       )}
       {mode !== "link" && (m.series.prev || m.series.next) && (
@@ -215,12 +225,12 @@ function EndPage({ m, mode }: { m: ViewerModel; mode: ViewerMode }) {
           )}
         </div>
       )}
-      {/* TODO(신고 슬라이스, FR-08): 독자 화면의 '이 화보 신고하기' */}
     </div>
   );
 }
 
-export function Viewer({ model, mode }: { model: ViewerModel; mode: ViewerMode }) {
+/** end: 끝 페이지 맨 위에 넣을 것 (독자 응원 버튼·신고, 또는 주인에게만 보이는 응원 수) */
+export function Viewer({ model, mode, end }: { model: ViewerModel; mode: ViewerMode; end?: React.ReactNode }) {
   const pages = pagesOf(model.photos.length, model.blocks.length);
   const ref = useRef<HTMLDivElement>(null);
   const [idx, setIdx] = useState(0);
@@ -266,7 +276,7 @@ export function Viewer({ model, mode }: { model: ViewerModel; mode: ViewerMode }
         }}
       >
         {pages.map((pg, i) => (
-          <PageView key={i} m={model} pg={pg} mode={mode} />
+          <PageView key={i} m={model} pg={pg} mode={mode} end={end} />
         ))}
       </div>
       <div className="pager">

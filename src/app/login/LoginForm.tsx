@@ -44,7 +44,7 @@ function AuthForm({
       <input type="hidden" name="next" value={next} />
       <label className="field">
         <span>이메일</span>
-        <input type="email" name="email" required autoComplete="email" inputMode="email" />
+        <input type="email" name="email" required autoComplete="email" inputMode="email" defaultValue={state.email} />
       </label>
       {mode === "signin" && (
         <label className="field">
