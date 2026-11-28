@@ -145,9 +145,13 @@ export async function setVisibility(id: string, visibility: "private" | "link" |
   if (!["private", "link", "public"].includes(visibility)) return { ok: false, error: "잘못된 요청이에요." };
   const own = await ownPictorial(id);
   if (!own) return NOT_FOUND;
+  // 링크를 먼저 준비한다. 실패하면 공개 범위도 바꾸지 않는다.
+  if (visibility === "link") {
+    const r = await own.supabase.rpc("ensure_share_link", { p_pictorial: id });
+    if (r.error) return { ok: false, error: "공유 링크를 만들지 못해 공개 범위를 바꾸지 않았어요. 다시 시도해 주세요." };
+  }
   const { error } = await own.supabase.from("pictorials").update({ visibility }).eq("id", id);
   if (error) return { ok: false, error: "공개 범위를 바꾸지 못했어요." };
-  if (visibility === "link") await own.supabase.rpc("ensure_share_link", { p_pictorial: id });
   revalidatePath(`/me/p/${id}`);
   revalidatePath("/me");
   return { ok: true };

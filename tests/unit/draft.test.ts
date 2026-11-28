@@ -38,7 +38,7 @@ describe("safeNext", () => {
 
 describe("safeNext 우회 시도", () => {
   it("제어 문자·역슬래시로 origin 을 바꾸는 값은 거절", () => {
-    for (const v of ["/\t/evil.example", "/\n/evil.example", "/\r//evil.example", "/\\\\evil.example", "/%09/ok"]) {
+    for (const v of ["/a/..//evil.example", "/./..//evil.example", "/%2e%2e//evil.example", "/\t/evil.example", "/\n/evil.example", "/\r//evil.example", "/\\\\evil.example", "/%09/ok"]) {
       const out = safeNext(v);
       expect(new URL(out, "http://app.test").origin, JSON.stringify(v)).toBe("http://app.test");
     }

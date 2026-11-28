@@ -15,5 +15,8 @@ export function safeNext(v: unknown, fallback = "/me"): string {
     return fallback;
   }
   if (u.origin !== BASE) return fallback;
-  return u.pathname + u.search + u.hash;
+  // 정규화 결과가 다시 프로토콜 상대 주소가 되면 거절 (예: "/a/..//evil.example" → "//evil.example")
+  const out = u.pathname + u.search + u.hash;
+  if (!out.startsWith("/") || out.startsWith("//") || new URL(out, BASE).origin !== BASE) return fallback;
+  return out;
 }
