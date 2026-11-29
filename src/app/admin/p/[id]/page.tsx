@@ -11,8 +11,19 @@ import { getViewer } from "@/lib/viewer";
 export const metadata: Metadata = { title: "심사용 열람 · 바프공유" };
 
 // 운영자 심사용 열람. RLS 상 심사 대기·공개·신고된 화보만 읽힌다 (비공개는 운영자도 못 봄). 열람은 감사 로그에 남는다.
-export default async function AdminViewPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+// 뒤로 가기는 들어온 운영 탭으로 (신고 탭에서 '확인하기'로 왔으면 신고 탭으로 돌아간다)
+const BACK_TABS = ["review", "reports", "curation"] as const;
+
+export default async function AdminViewPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string }>;
+}) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const from = BACK_TABS.find((t) => t === sp.from) ?? "review";
+  const back = from === "review" ? "/admin" : `/admin?tab=${from}`;
   const v = await getViewer();
   if (!v.uid) redirect(`/login?next=/admin/p/${id}`);
   if (!v.isAdmin || !isUuid(id)) notFound();
@@ -23,7 +34,7 @@ export default async function AdminViewPage({ params }: { params: Promise<{ id: 
   if (error) notFound();
   const model = await buildViewerModel(supabase, p);
   return (
-    <Shell back="/admin" title="심사용 열람" wide>
+    <Shell back={back} title="심사용 열람" wide>
       <div className="banner">
         <div>
           <b>심사용 열람</b> · 관리자 열람 기록에 남아요. <StatusPill p={p} />

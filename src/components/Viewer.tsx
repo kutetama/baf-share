@@ -182,7 +182,8 @@ function BlockPage({ b, m }: { b: Block; m: ViewerModel }) {
 }
 
 function EndPage({ m, mode, end }: { m: ViewerModel; mode: ViewerMode; end?: React.ReactNode }) {
-  const seriesHref = (id: string) => `/p/${id}`;
+  // 운영자 심사용 열람에서는 시리즈도 심사용 열람으로 연다 (공개 뷰어는 심사 대기 화보를 못 보여줘 404 가 난다)
+  const seriesHref = (id: string) => (mode === "admin" ? `/admin/p/${id}` : `/p/${id}`);
   const reader = mode === "public" || mode === "link";
   return (
     <div className="pg endpg">

@@ -125,7 +125,8 @@ async function ReviewTab(supabase: ServerClient) {
           <div className="row">{p.verified && <VerifiedBadge />}</div>
         </div>
       </div>
-      <Link className="btn sm" href={`/admin/p/${p.id}`}>
+      {/* 열람은 감사 기록에 남는다. 나중에 loading.tsx 가 생겨도 미리 불러오기가 열람으로 기록되지 않게 끈다 */}
+      <Link className="btn sm" href={`/admin/p/${p.id}`} prefetch={false}>
         화보 전체 보기
       </Link>
       <ReviewActions id={p.id} contentHash={p.content_hash} required={required[i]} />
@@ -186,7 +187,7 @@ async function ReportsTab(supabase: ServerClient) {
                 )}
               </div>
             )}
-            <ReportActions reportId={r.id} canView={!!r.pictorial_id} viewHref={`/admin/p/${r.pictorial_id}`} />
+            <ReportActions reportId={r.id} canView={!!r.pictorial_id} viewHref={`/admin/p/${r.pictorial_id}?from=reports`} />
           </div>
         ))
       ) : (
