@@ -254,6 +254,14 @@ textarea{min-height:84px;resize:vertical}
 .nav a svg{width:22px;height:22px}
 .nav a.on{color:var(--ink);font-weight:700}
 .nav a .n{position:absolute;top:4px;left:calc(50% + 8px);min-width:17px;height:17px;border-radius:9px;background:var(--danger);color:var(--surface);font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+/* 확인 창 (사진 올리는 중 나가기 등). showModal() 로 띄워 top layer 에 올라가고 나머지 화면(아래 탭 포함)은 눌리지 않는다 */
+.confirm{border:0;padding:0;background:transparent;color:var(--ink);max-width:min(400px,calc(100vw - 32px));width:100%;margin:auto}
+.confirm::backdrop{background:rgb(0 0 0 / .5)}
+.confirm .in{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 16px 16px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 40px rgb(0 0 0 / .25)}
+.confirm .in b{font-size:17px}
+.confirm .in p{margin:0}
+.confirm .row{margin-top:8px;flex-wrap:nowrap}
+.confirm .row .btn{flex:1;min-height:46px}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(440px,calc(100vw - 32px));box-shadow:0 6px 24px rgb(0 0 0 / .2)}
 @media (max-width:380px){.tpls{grid-template-columns:1fr 1fr}.uploads{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
