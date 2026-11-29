@@ -1,6 +1,7 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useOptimistic, useState, useTransition } from "react";
+import { useId, useOptimistic, useState, useTransition } from "react";
 import { useToast } from "@/components/Toast";
 import { ADMIN_TEST_NOTE, checklistComplete, GUIDELINE_KEYS, GUIDELINES, REJECT_REASONS } from "@/lib/guidelines";
 import { resolveReport, reviewPictorial, setEditorPick } from "./actions";
@@ -16,6 +17,9 @@ export function ReviewActions({ id, contentHash, required = GUIDELINE_KEYS }: { 
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const all = checklistComplete(checked, required);
+  const groupId = `review-${useId()}`;
+  // 바꿀 값은 이벤트 때 정한다. 갱신 함수 안에서 e.target.checked 를 읽으면 React 가 나중에 실행할 때 값이 이미 되돌려져 있을 수 있다.
+  const toggle = (key: string, next: boolean) => setChecked((c) => (next ? (c.includes(key) ? c : [...c, key]) : c.filter((x) => x !== key)));
 
   const submit = (approve: boolean) =>
     start(async () => {
@@ -28,21 +32,27 @@ export function ReviewActions({ id, contentHash, required = GUIDELINE_KEYS }: { 
 
   return (
     <>
-      <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
-        <legend className="small muted" style={{ marginBottom: 6 }}>
-          가이드라인 체크리스트
-        </legend>
-        {GUIDELINES.filter((g) => required.includes(g.key)).map((g) => (
-          <label key={g.key} className="check">
-            <input
-              type="checkbox"
-              checked={checked.includes(g.key)}
-              onChange={(e) => setChecked((c) => (e.target.checked ? [...c, g.key] : c.filter((x) => x !== g.key)))}
-            />
-            <span>{g.label}</span>
-          </label>
-        ))}
-      </fieldset>
+      {/*
+        체크리스트는 fieldset/legend 대신 role=group 으로 묶는다. iOS Safari(WebKit)는 flex 로 배치한 fieldset 안에서
+        legend 높이만큼 그려진 위치와 눌리는 위치가 어긋나, 한 항목을 누르면 아래 항목이 체크되는 일이 있었다.
+        각 줄은 44px 이상, 줄 사이 빈틈 없이 붙여서 손가락으로 눌러도 옆 줄로 새지 않게 한다.
+      */}
+      <div role="group" aria-labelledby={groupId} className="stack" style={{ gap: 6 }}>
+        <p id={groupId} className="small muted">
+          가이드라인 체크리스트 ({checked.length}/{required.length})
+        </p>
+        <div className="checklist">
+          {GUIDELINES.filter((g) => required.includes(g.key)).map((g) => {
+            const on = checked.includes(g.key);
+            return (
+              <label key={g.key} className="check" data-key={g.key}>
+                <input type="checkbox" name={`${groupId}-${g.key}`} checked={on} onChange={() => toggle(g.key, !on)} />
+                <span>{g.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
       {required.length < GUIDELINE_KEYS.length && <p className="small muted">{ADMIN_TEST_NOTE} · AI 합성 항목은 확인하지 않아요.</p>}
       <div className="row">
         <button className="btn primary" type="button" disabled={!all || pending} onClick={() => submit(true)}>
@@ -96,9 +106,9 @@ export function ReportActions({ reportId, canView, viewHref }: { reportId: strin
       <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="처리 메모 (선택, 기록에 남아요)" aria-label="처리 메모" />
       <div className="row">
         {canView && (
-          <a className="btn sm" href={viewHref}>
+          <Link className="btn sm" href={viewHref} prefetch={false}>
             확인하기
-          </a>
+          </Link>
         )}
         <button className="btn sm" type="button" disabled={pending} onClick={() => run("restore")}>
           문제없음, 복구
