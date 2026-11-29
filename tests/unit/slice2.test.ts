@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { auditText } from "@/lib/audit-text";
 import { CHEER_KEYS, REPORT_REASONS } from "@/lib/constants";
-import { checklistComplete, GUIDELINE_KEYS } from "@/lib/guidelines";
+import { checklistComplete, GUIDELINE_KEYS, GUIDELINES, pledgeText } from "@/lib/guidelines";
 import { validVoter } from "@/lib/voter";
 
 describe("심사 체크리스트", () => {
@@ -12,6 +12,25 @@ describe("심사 체크리스트", () => {
   });
   it("모르는 키가 섞이면 완료 아님", () => {
     expect(checklistComplete([...GUIDELINE_KEYS, "extra"])).toBe(false);
+  });
+  it("일반 화보는 'AI 합성 아님' 항목이 있어야 완료", () => {
+    expect(GUIDELINES.find((g) => g.key === "ai")?.label).toBe("AI로 생성·합성한 몸 사진 아님");
+    expect(checklistComplete(GUIDELINE_KEYS.filter((k) => k !== "ai"))).toBe(false);
+  });
+  it("관리자 테스트 화보는 'ai' 항목 없이 완료", () => {
+    const required = GUIDELINE_KEYS.filter((k) => k !== "ai");
+    expect(checklistComplete(required, required)).toBe(true);
+    expect(checklistComplete(required.slice(1), required)).toBe(false);
+  });
+});
+
+describe("본인 서약 문구 (FR-06)", () => {
+  it("일반 사용자는 AI 생성·합성 아님 문장까지 서약", () => {
+    expect(pledgeText(false)).toBe("올리는 사진은 모두 본인이 찍힌 사진이며, 공개할 권한이 있습니다. AI로 생성하거나 합성한 사진이 아닙니다.");
+  });
+  it("관리자는 AI 문장이 빠진다", () => {
+    expect(pledgeText(true)).toBe("올리는 사진은 모두 본인이 찍힌 사진이며, 공개할 권한이 있습니다.");
+    expect(pledgeText(true)).not.toContain("AI");
   });
 });
 

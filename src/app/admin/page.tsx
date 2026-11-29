@@ -109,7 +109,11 @@ async function ReviewTab(supabase: ServerClient) {
     .order("updated_at", { ascending: true });
   const rows = await withCovers(supabase, (data ?? []) as PRow[]);
   if (!rows.length) return <div className="empty">심사를 기다리는 화보가 없어요.</div>;
-  return rows.map((p) => (
+  // 화보마다 확인해야 하는 체크리스트 (주인이 관리자면 'ai' 항목 제외). 못 받아오면 전체 항목을 요구한다.
+  const required = await Promise.all(
+    rows.map(async (r) => ((await supabase.rpc("admin_required_guideline_keys", { p_pictorial: r.id })).data as string[] | null) ?? undefined),
+  );
+  return rows.map((p, i) => (
     <div key={p.id} className="rcard">
       <div className="rhead">
         <Thumb url={p.cover} />
@@ -124,7 +128,7 @@ async function ReviewTab(supabase: ServerClient) {
       <Link className="btn sm" href={`/admin/p/${p.id}`}>
         화보 전체 보기
       </Link>
-      <ReviewActions id={p.id} contentHash={p.content_hash} />
+      <ReviewActions id={p.id} contentHash={p.content_hash} required={required[i]} />
     </div>
   ));
 }

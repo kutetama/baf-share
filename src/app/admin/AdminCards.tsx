@@ -2,11 +2,12 @@
 import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { useToast } from "@/components/Toast";
-import { checklistComplete, GUIDELINES, REJECT_REASONS } from "@/lib/guidelines";
+import { ADMIN_TEST_NOTE, checklistComplete, GUIDELINE_KEYS, GUIDELINES, REJECT_REASONS } from "@/lib/guidelines";
 import { resolveReport, reviewPictorial, setEditorPick } from "./actions";
 
-/** 심사: 가이드라인 체크리스트를 모두 확인해야 승인 버튼이 켜진다. 반려는 사유를 고르거나 적는다. */
-export function ReviewActions({ id, contentHash }: { id: string; contentHash: string }) {
+/** 심사: 이 화보에 필요한 체크리스트(required)를 모두 확인해야 승인 버튼이 켜진다. 반려는 사유를 고르거나 적는다.
+ *  주인이 관리자인 테스트 화보는 'ai' 항목이 required 에 없어 보이지 않는다. */
+export function ReviewActions({ id, contentHash, required = GUIDELINE_KEYS }: { id: string; contentHash: string; required?: string[] }) {
   const router = useRouter();
   const toast = useToast();
   const [pending, start] = useTransition();
@@ -14,7 +15,7 @@ export function ReviewActions({ id, contentHash }: { id: string; contentHash: st
   const [reason, setReason] = useState(REJECT_REASONS[0]);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
-  const all = checklistComplete(checked);
+  const all = checklistComplete(checked, required);
 
   const submit = (approve: boolean) =>
     start(async () => {
@@ -31,7 +32,7 @@ export function ReviewActions({ id, contentHash }: { id: string; contentHash: st
         <legend className="small muted" style={{ marginBottom: 6 }}>
           가이드라인 체크리스트
         </legend>
-        {GUIDELINES.map((g) => (
+        {GUIDELINES.filter((g) => required.includes(g.key)).map((g) => (
           <label key={g.key} className="check">
             <input
               type="checkbox"
@@ -42,6 +43,7 @@ export function ReviewActions({ id, contentHash }: { id: string; contentHash: st
           </label>
         ))}
       </fieldset>
+      {required.length < GUIDELINE_KEYS.length && <p className="small muted">{ADMIN_TEST_NOTE} · AI 합성 항목은 확인하지 않아요.</p>}
       <div className="row">
         <button className="btn primary" type="button" disabled={!all || pending} onClick={() => submit(true)}>
           승인하고 공개

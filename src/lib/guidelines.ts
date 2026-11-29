@@ -11,8 +11,18 @@ export const GUIDELINE_KEYS = GUIDELINES.map((g) => g.key) as string[];
 
 export const REJECT_REASONS = ["노출 수위 기준 초과", "극단 감량 미화 문구", "AI 합성 의심", "기타 가이드라인 위반"];
 
-/** 모든 항목을 확인했는지 (승인 버튼 활성화 조건) */
-export function checklistComplete(checked: Iterable<string>) {
+/** 필요한 항목을 모두, 그 밖의 항목 없이 확인했는지 (승인 버튼 활성화 조건). required 는 DB admin_required_guideline_keys() 값 */
+export function checklistComplete(checked: Iterable<string>, required: readonly string[] = GUIDELINE_KEYS) {
   const s = new Set(checked);
-  return GUIDELINE_KEYS.every((k) => s.has(k)) && s.size === GUIDELINE_KEYS.length;
+  return required.every((k) => s.has(k)) && s.size === required.length;
+}
+
+// 관리자 테스트 업로드 예외 (2026-11-29 오너 결정): 관리자 계정은 테스트 목적으로 AI 생성 이미지를 올릴 수 있다.
+// 주인이 관리자인 화보는 'ai' 항목이 필요 없다 (DB admin_required_guideline_keys() 가 정함).
+export const ADMIN_TEST_NOTE = "관리자 테스트 업로드: AI 생성 이미지 허용";
+
+/** 업로드 본인 서약 문구 (FR-06). 관리자만 AI 생성·합성 문장이 빠진다. */
+export function pledgeText(isAdmin: boolean) {
+  const base = "올리는 사진은 모두 본인이 찍힌 사진이며, 공개할 권한이 있습니다.";
+  return isAdmin ? base : `${base} AI로 생성하거나 합성한 사진이 아닙니다.`;
 }
