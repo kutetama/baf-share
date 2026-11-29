@@ -95,6 +95,31 @@ describe.skipIf(!ready)("2차 슬라이스", () => {
       expect(error?.message).toContain("checklist_incomplete");
       expect((await row(pend)).review).toBe("pending");
     });
+    it("일반 사용자 화보는 'ai' 항목이 빠지면 승인 거절", async () => {
+      expect((await M.c.rpc("admin_required_guideline_keys", { p_pictorial: pend })).data).toEqual(GUIDE);
+      const { error } = await M.c.rpc("admin_review", {
+        p_pictorial: pend, p_approve: true, p_checklist: GUIDE.filter((k) => k !== "ai"), p_reason: null, p_content_hash: await hashOf(pend),
+      });
+      expect(error?.message).toContain("checklist_incomplete");
+      expect((await row(pend)).review).toBe("pending");
+    });
+    it("관리자 화보(테스트 업로드)는 'ai' 항목 없이 승인된다", async () => {
+      const mine = await createPictorial(M, { visibility: "public" });
+      const noAi = GUIDE.filter((k) => k !== "ai");
+      expect((await M.c.rpc("admin_required_guideline_keys", { p_pictorial: mine })).data).toEqual(noAi);
+      // 나머지 항목은 여전히 필요하고, 모르는 키는 안 된다
+      const h = await hashOf(mine);
+      expect((await M.c.rpc("admin_review", { p_pictorial: mine, p_approve: true, p_checklist: noAi.slice(1), p_reason: null, p_content_hash: h })).error?.message).toContain("checklist_incomplete");
+      expect((await M.c.rpc("admin_review", { p_pictorial: mine, p_approve: true, p_checklist: [...noAi, "extra"], p_reason: null, p_content_hash: h })).error?.message).toContain("checklist_incomplete");
+      expect((await M.c.rpc("admin_review", { p_pictorial: mine, p_approve: true, p_checklist: noAi, p_reason: null, p_content_hash: h })).error).toBeNull();
+      expect((await row(mine)).review).toBe("approved");
+    });
+    it("필요 항목 조회는 운영자만", async () => {
+      for (const c of [O.c, X.c, P.c]) {
+        expect((await c.rpc("admin_required_guideline_keys", { p_pictorial: pend })).error?.message).toContain("not_admin");
+      }
+      expect((await anon.rpc("admin_required_guideline_keys", { p_pictorial: pend })).error).not.toBeNull();
+    });
     it("본 내용이 바뀌었으면 승인 거절", async () => {
       const { error } = await M.c.rpc("admin_review", { p_pictorial: pend, p_approve: true, p_checklist: GUIDE, p_reason: null, p_content_hash: "stale" });
       expect(error?.message).toContain("content_changed");

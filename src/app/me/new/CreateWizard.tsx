@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { cleanBlocks, storyChars, type Block } from "@/lib/blocks";
 import { PHOTO_MAX, SUBTITLE_MAX, TEMPLATES, TEMPLATE_KEYS, THEMES, TITLE_MAX, type Template, type Visibility } from "@/lib/constants";
 import { validateStep } from "@/lib/draft";
+import { ADMIN_TEST_NOTE, pledgeText } from "@/lib/guidelines";
 import { prepareImage } from "@/lib/image-file";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { checkInviteCode, createPictorial, discardPhoto, processPhoto } from "../actions";
@@ -22,7 +23,7 @@ export type WizardPrev = { id: string; title: string; template: Template; theme:
 
 type Step = 1 | 2 | 3 | 4;
 
-export function CreateWizard({ uid, prev }: { uid: string; prev: WizardPrev }) {
+export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev: WizardPrev; isAdmin?: boolean }) {
   const router = useRouter();
   const [draftId] = useState(() => crypto.randomUUID());
   const [step, setStep] = useState<Step>(1);
@@ -268,7 +269,13 @@ export function CreateWizard({ uid, prev }: { uid: string; prev: WizardPrev }) {
               <span>
                 <b>본인 서약</b>
                 <br />
-                올리는 사진은 모두 본인이 찍힌 사진이며, 공개할 권한이 있습니다. AI로 생성하거나 합성한 사진이 아닙니다.
+                {pledgeText(isAdmin)}
+                {isAdmin && (
+                  <>
+                    <br />
+                    <span className="small muted">{ADMIN_TEST_NOTE}</span>
+                  </>
+                )}
               </span>
             </label>
           </>

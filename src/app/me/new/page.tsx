@@ -4,6 +4,7 @@ import { carryOverMetrics, parseBlocks } from "@/lib/blocks";
 import { isUuid } from "@/lib/photos";
 import { getReadablePictorial } from "@/lib/pictorials";
 import { getServerClient, getUserId } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/viewer";
 import { CreateWizard, type WizardPrev } from "./CreateWizard";
 
 export default async function NewPictorialPage({ searchParams }: { searchParams: Promise<{ prev?: string }> }) {
@@ -23,7 +24,7 @@ export default async function NewPictorialPage({ searchParams }: { searchParams:
 
   return (
     <Shell back="/me" title="새 화보">
-      <CreateWizard uid={uid} prev={prev} />
+      <CreateWizard uid={uid} prev={prev} isAdmin={(await getViewer()).isAdmin} />
     </Shell>
   );
 }
