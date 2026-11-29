@@ -36,7 +36,7 @@ export async function createPictorial(u: U, title: string, extra: Record<string,
   for (let i = 0; i < 3; i++) {
     const pid = crypto.randomUUID();
     const prefix = `${u.id}/${id}/${pid}`;
-    for (const f of ["original", "display.jpg", "thumb.jpg"]) {
+    for (const f of ["display.jpg", "thumb.jpg"]) {
       const { error } = await u.c.storage.from("photos").upload(`${prefix}/${f}`, jpeg, { contentType: "image/jpeg" });
       if (error) throw error;
     }

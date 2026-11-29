@@ -38,7 +38,7 @@ async function createPictorial(u: U, extra: Record<string, unknown> = {}) {
   for (let i = 0; i < 3; i++) {
     const pid = uuid();
     const prefix = `${u.id}/${id}/${pid}`;
-    for (const f of ["original", "display.jpg", "thumb.jpg"]) {
+    for (const f of ["display.jpg", "thumb.jpg"]) {
       const { error } = await u.c.storage.from("photos").upload(`${prefix}/${f}`, jpeg, { contentType: "image/jpeg" });
       if (error) throw error;
     }
@@ -130,8 +130,12 @@ describe.skipIf(!ready)("2차 슬라이스", () => {
       expect(ph).toHaveLength(3);
       const ok = await M.c.storage.from("photos").createSignedUrl(`${ph![0].storage_path}/display.jpg`, 60);
       expect(ok.data?.signedUrl).toBeTruthy();
-      const orig = await M.c.storage.from("photos").createSignedUrl(`${ph![0].storage_path}/original`, 60);
+      // 원본은 처리 직후 지우지만, 남아 있더라도 운영자에게 서명되면 안 된다
+      const origPath = `${ph![0].storage_path}/original`;
+      expect((await O.c.storage.from("photos").upload(origPath, jpeg, { contentType: "image/jpeg" })).error).toBeNull();
+      const orig = await M.c.storage.from("photos").createSignedUrl(origPath, 60);
       expect(orig.data?.signedUrl ?? null).toBeNull();
+      await admin.storage.from("photos").remove([origPath]);
       const priv = await createPictorial(O);
       expect((await M.c.from("pictorials").select("id").eq("id", priv)).data).toEqual([]);
       expect((await X.c.from("pictorials").select("id").eq("id", pend)).data).toEqual([]);

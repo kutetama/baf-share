@@ -24,6 +24,8 @@ export type ProcessResult = { ok: true; width: number; height: number } | { ok: 
  * 브라우저가 올린 원본을 내려받아 축소본·썸네일을 만든다.
  * - EXIF 방향대로 돌리고, 메타데이터(GPS 포함)는 모두 지운다 (sharp 기본 동작).
  * - 사용자 권한 클라이언트로 돈다: Storage RLS 상 자기 폴더만 읽고 쓸 수 있다.
+ * - 원본은 축소본을 만드는 동안만 잠깐 둔다. 성공하든 실패하든 끝나면 지운다 (Storage 용량 절약).
+ *   원본은 어디에도 내보내지 않으므로(NFR-01) 지워도 사용자에게 보이는 변화는 없다.
  */
 export async function processOriginal(supabase: SupabaseClient, prefix: string): Promise<ProcessResult> {
   const { data: blob, error } = await supabase.storage.from(BUCKET).download(originalPath(prefix));
@@ -52,12 +54,25 @@ export async function processOriginal(supabase: SupabaseClient, prefix: string):
   const up = async (path: string, data: Buffer) =>
     supabase.storage.from(BUCKET).upload(path, data, { contentType: "image/jpeg", upsert: true });
   const [a, b] = await Promise.all([up(displayPath(prefix), display.data), up(thumbPath(prefix), thumb)]);
-  if (a.error || b.error) return { ok: false, error: "사진을 저장하지 못했어요. 다시 시도해 주세요." };
+  if (a.error || b.error) {
+    // 실패한 사진은 화면에서 빼도 discardPhoto 를 부르지 않으므로 여기서 원본·반쯤 올라간 축소본까지 치운다.
+    await removePhotoObjects(supabase, [prefix]);
+    return { ok: false, error: "사진을 저장하지 못했어요. 다시 시도해 주세요." };
+  }
+
+  // 축소본·썸네일이 다 올라갔으니 원본은 더 필요 없다. 못 지워도 사진은 쓸 수 있으니 실패로 치지 않는다
+  // (남은 원본은 npm run storage:drop-originals 로 정리).
+  const rm = await supabase.storage.from(BUCKET).remove([originalPath(prefix)]);
+  if (rm.error) console.error("[processOriginal] original cleanup failed", prefix, rm.error.message);
 
   return { ok: true, width: display.info.width, height: display.info.height };
 }
 
-/** 화보에 딸린 Storage 객체를 모두 지운다 (원본·축소본·썸네일). */
+/**
+ * 사진 폴더의 Storage 객체를 모두 지운다 (축소본·썸네일, 그리고 남아 있을지 모를 원본).
+ * 원본은 처리 직후 지우지만, 처리 도중 이탈했거나 이 변경 전에 올린 사진은 원본이 남아 있을 수 있어서 함께 지운다.
+ * 없는 경로는 Storage 가 조용히 건너뛴다.
+ */
 export async function removePhotoObjects(supabase: SupabaseClient, prefixes: string[]) {
   const paths = prefixes.flatMap((p) => [originalPath(p), displayPath(p), thumbPath(p)]);
   if (!paths.length) return { error: null };

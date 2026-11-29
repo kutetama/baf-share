@@ -19,7 +19,8 @@
     "db:status": "supabase status",
     "env:local": "node scripts/write-env.mjs",
     "owner:create": "node scripts/create-account.mjs --admin",
-    "partner:create": "node scripts/create-account.mjs"
+    "partner:create": "node scripts/create-account.mjs",
+    "storage:drop-originals": "node scripts/drop-originals.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

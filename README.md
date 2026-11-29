@@ -65,6 +65,7 @@ npm run dev           # http://localhost:3000
 | `npm run build` | 프로덕션 빌드 |
 | `npm run db:reset` | DB를 마이그레이션+시드 상태로 초기화 (만든 화보 모두 지워짐) |
 | `npm run db:stop` | 로컬 Supabase 중지 |
+| `npm run storage:drop-originals -- --dry-run` | 예전에 남은 사진 원본(`…/original`) 수·용량 확인. `--apply` 로 지움(축소본·썸네일이 있는 것만). 클라우드는 그 프로젝트의 `NEXT_PUBLIC_SUPABASE_URL` · `SUPABASE_SECRET_KEY` 를 환경 변수로 줌 |
 
 ### 운영 화면 (`/admin`, 운영자만)
 
@@ -96,7 +97,8 @@ src/
   components/Viewer   잡지 페이지 뷰어 (템플릿 3종, 블록 페이지, 가로 스와이프)
   lib/blocks.ts       이야기 블록 타입·정리(cleanBlocks)·검증
   lib/pages.ts        페이지 순서 (프로토타입 pagesOf)
-  lib/photos.ts       축소본 생성(sharp)·서명 URL
+  lib/photos.ts       축소본 생성(sharp, 끝나면 원본 삭제)·서명 URL
+  lib/image-file.ts   올리기 전 브라우저 처리 (HEIC→JPEG, 긴 변 2560px로 축소)
   lib/explore.ts      공개 화보 카드 목록 (공개+승인+비노출 아님 조건을 직접 검)
   lib/viewer.ts       지금 사용자의 역할 (운영자·파트너 소속)
   lib/guidelines.ts   심사 체크리스트 (DB guideline_keys() 와 같은 키)
@@ -107,6 +109,7 @@ supabase/
 scripts/
   write-env.mjs       로컬 Supabase 키로 .env.local 생성
   create-account.mjs  오너(운영자)·파트너 계정 만들기 (가입이 닫혀 있으므로)
+  drop-originals.mjs  예전에 남은 사진 원본 정리 (한 번 돌리는 용)
 tests/unit            블록 정리·페이지 순서·단계 검증 등
 tests/db              RLS 통합 테스트 (주인·남·익명·운영자·파트너 시점)
 ```
@@ -116,7 +119,7 @@ tests/db              RLS 통합 테스트 (주인·남·익명·운영자·파�
 - **화보는 주인만 읽고 씀.** 남이 볼 수 있는 길은 두 개뿐임: ① 공개 + 승인 + 비노출 아님(RLS), ② 유효한 공유 링크 토큰(`resolve_share_link` RPC).
 - `verified`(촬영 인증) · `partner_id` · `review` · `hidden`은 **컬럼 권한으로 사용자 쓰기를 막음**. 인증 배지는 1회용 초대코드를 쓸 때만 DB 함수가 붙임.
 - 공유 링크는 화보당 살아 있는 것 하나. 재발급하면 이전 토큰은 바로 무효. 만료(7/30/90일/없음)와 비밀번호(bcrypt)는 재발급해도 유지됨. 화보를 비공개로 바꾸면 링크도 즉시 막힘.
-- 사진은 비공개 버킷 `photos/{owner}/{pictorial}/{photo}/`에 `original`(원본) · `display.jpg`(긴 변 1440px) · `thumb.jpg`(480px)로 저장. **화면에는 서명 URL(1시간)로 축소본만 나가고 원본은 누구에게도 서명하지 않음.** 축소본은 EXIF(위치 정보 포함)를 지움.
+- 사진은 비공개 버킷 `photos/{owner}/{pictorial}/{photo}/`에 `display.jpg`(긴 변 1440px) · `thumb.jpg`(480px)만 남김. 브라우저가 긴 변 2560px JPEG로 줄여 `original`로 올리면 서버가 축소본을 만든 **직후 원본을 지움**(무료 플랜 Storage 1GB 절약. 원본은 어차피 내려받기를 제공하지 않음, NFR-01). **화면에는 서명 URL(1시간)로 축소본만 나가고, 처리 중에 잠깐 있는 원본도 누구에게도 서명하지 않음.** 축소본은 EXIF(위치 정보 포함)를 지움.
 - 공개 범위 변경·심사 상태·링크 발급/재발급·삭제는 `audit_log`에 남음.
 - **운영자** = `profiles.role = 'admin'`. 운영자도 **비공개·링크 공유 화보는 못 봄**. 볼 수 있는 건 공개 범위가 '공개'인 것(심사 대기 포함)과 신고된 것뿐(RLS `admin_can_view`). 원본 사진은 운영자도 서명 못 함.
 - **응원·조회 수는 주인만** 봄(`my_pictorial_stats`). `cheers` · `pictorial_views` 테이블은 클라이언트가 못 읽음. 독자는 자기가 누른 응원 종류만 알 수 있음.
@@ -139,7 +142,7 @@ tests/db              RLS 통합 테스트 (주인·남·익명·운영자·파�
 - **HEIC**: 서버(sharp)가 HEIC를 못 읽어서, 브라우저가 열 수 있으면(Safari 등) 올리기 전에 JPEG로 바꾸고 못 열면 분명한 문구로 거절함. 아이폰 Safari에서 바로 고르면 iOS가 JPEG로 넘겨줘서 문제없음. LGPL 라이브러리(libheif wasm)는 넣지 않았음.
 - **공유 링크 비밀번호**: 맞힌 비밀번호를 그 링크 경로 전용 httpOnly 쿠키로 6시간 보관함. 주인이 비밀번호를 바꾸거나 재발급하면 바로 다시 막힘.
 - **후속 화보**: 이전 화보의 템플릿·테마와 비포/애프터의 '촬영일' 값을 새 화보의 '시작' 값으로 가져옴. 프로토타입과 달리 촬영 인증 배지는 복사하지 않음(배지는 초대코드로만).
-- **삭제**: 행을 지워 즉시 비노출(링크·사진 행 cascade) → Storage 원본·축소본까지 바로 지움.
+- **삭제**: 행을 지워 즉시 비노출(링크·사진 행 cascade) → Storage 축소본·썸네일(남아 있으면 원본까지) 바로 지움.
 - **Next.js Cache Components는 끔**: 모든 화면이 사용자별 비공개 데이터라 서버 캐시에 남지 않도록 요청마다 렌더함.
 
 ## 2차 슬라이스에서 정한 것 (오너 확인용)
