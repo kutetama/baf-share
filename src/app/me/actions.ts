@@ -4,7 +4,7 @@ import { z } from "zod";
 import { blocksSchema, cleanBlocks, LIMITS, storyChars } from "@/lib/blocks";
 import { STORY_TOO_LONG } from "@/lib/draft";
 import { PERIOD_MAX, PHOTO_MAX, PHOTO_MIN, SUBTITLE_MAX, TEMPLATE_KEYS, TITLE_MAX } from "@/lib/constants";
-import { isUuid, photoPrefix, processOriginal, removePhotoObjects } from "@/lib/photos";
+import { BUCKET, isUuid, photoPrefix, processOriginal, removePhotoObjects, signPhotoUrls } from "@/lib/photos";
 import { getServerClient, getUserId } from "@/lib/supabase/server";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -37,6 +37,56 @@ export async function discardPhoto(draftId: string, photoId: string): Promise<Re
   const { data } = await supabase.from("pictorials").select("id").eq("id", draftId).maybeSingle();
   if (data) return { ok: true };
   await removePhotoObjects(supabase, [photoPrefix(uid, draftId, photoId)]);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// 중간 저장 (브라우저에 적어 둔 draft): 이어서 만들기 · 버리기
+// ---------------------------------------------------------------------------
+
+/** draft 폴더(내 uid/draftId) 아래 사진 폴더 id 목록. 화보가 이미 있으면 null */
+async function draftFolders(draftId: string) {
+  const { supabase, uid } = await requireUser();
+  if (!uid) return { auth: false as const };
+  const { data: made } = await supabase.from("pictorials").select("id").eq("id", draftId).maybeSingle();
+  if (made) return { auth: true as const, supabase, uid, made: true as const, ids: [] as string[] };
+  const { data } = await supabase.storage.from(BUCKET).list(`${uid}/${draftId}`, { limit: 1000 });
+  const ids = (data ?? []).map((x) => x.name).filter(isUuid);
+  return { auth: true as const, supabase, uid, made: false as const, ids };
+}
+
+/**
+ * 이어서 만들기: keep 중 축소본이 남아 있는 사진만 썸네일 URL 과 함께 돌려준다.
+ * keep 에 없는 폴더(끝까지 못 올리고 떠난 사진의 원본·반쯤 만든 축소본)는 이때 지운다.
+ * 이미 그 id 로 화보를 만들었으면 made=true (브라우저의 중간 저장만 지우면 된다).
+ */
+export async function resumeDraft(
+  draftId: string,
+  keep: string[],
+): Promise<Result<{ made: boolean; photos: { id: string; url: string }[] }>> {
+  if (!isUuid(draftId) || !Array.isArray(keep) || keep.length > PHOTO_MAX || !keep.every(isUuid))
+    return { ok: false, error: "잘못된 요청이에요." };
+  const f = await draftFolders(draftId);
+  if (!f.auth) return AUTH_ERR;
+  if (f.made) return { ok: true, made: true, photos: [] };
+  const present = new Set(f.ids);
+  const stray = f.ids.filter((id) => !keep.includes(id));
+  if (stray.length) await removePhotoObjects(f.supabase, stray.map((id) => photoPrefix(f.uid, draftId, id)));
+  const alive = keep.filter((id) => present.has(id));
+  const urls = await signPhotoUrls(f.supabase, alive.map((id) => photoPrefix(f.uid, draftId, id)), "thumb");
+  return {
+    ok: true,
+    made: false,
+    photos: alive.flatMap((id, i) => (urls[i] ? [{ id, url: urls[i] }] : [])),
+  };
+}
+
+/** 중간 저장 버리기: 아직 화보로 만들지 않은 draft 폴더의 사진을 모두 지운다 */
+export async function discardDraft(draftId: string): Promise<Result> {
+  if (!isUuid(draftId)) return { ok: false, error: "잘못된 요청이에요." };
+  const f = await draftFolders(draftId);
+  if (!f.auth) return AUTH_ERR;
+  if (!f.made && f.ids.length) await removePhotoObjects(f.supabase, f.ids.map((id) => photoPrefix(f.uid, draftId, id)));
   return { ok: true };
 }
 

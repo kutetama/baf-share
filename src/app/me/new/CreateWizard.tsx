@@ -1,14 +1,16 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { cleanBlocks, storyChars, type Block } from "@/lib/blocks";
-import { PHOTO_MAX, SUBTITLE_MAX, TEMPLATES, TEMPLATE_KEYS, THEMES, TITLE_MAX, type Template, type Visibility } from "@/lib/constants";
+import { PHOTO_MAX, PHOTO_MIN, SUBTITLE_MAX, TEMPLATES, TEMPLATE_KEYS, THEMES, TITLE_MAX, type Template, type Visibility } from "@/lib/constants";
 import { validateStep } from "@/lib/draft";
 import { ADMIN_TEST_NOTE, pledgeText } from "@/lib/guidelines";
 import { prepareImage } from "@/lib/image-file";
 import { getBrowserClient } from "@/lib/supabase/client";
-import { checkInviteCode, createPictorial, discardPhoto, processPhoto } from "../actions";
+import { clearDraft, loadDraft, resumeStep, saveDraft, type WizardDraft } from "@/lib/wizard-draft";
+import { checkInviteCode, createPictorial, discardDraft, discardPhoto, processPhoto, resumeDraft } from "../actions";
 import { BlocksEditor } from "./BlocksEditor";
+import { LeaveDialog, useLeaveGuard } from "./LeaveGuard";
 
 type UploadPhoto = {
   id: string;
@@ -23,18 +25,27 @@ export type WizardPrev = { id: string; title: string; template: Template; theme:
 
 type Step = 1 | 2 | 3 | 4;
 
-export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev: WizardPrev; isAdmin?: boolean }) {
+export function CreateWizard({ uid, prev: prevProp, isAdmin = false }: { uid: string; prev: WizardPrev; isAdmin?: boolean }) {
   const router = useRouter();
-  const [draftId] = useState(() => crypto.randomUUID());
+  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
+  // checking: 브라우저에 중간 저장이 있는지 보는 중 · offer: 이어서 만들지 묻는 중 · edit: 만드는 중
+  const [mode, setMode] = useState<"checking" | "offer" | "edit">("checking");
+  const [saved, setSaved] = useState<WizardDraft | null>(null);
+  const [resuming, setResuming] = useState(false);
+  // 후속 화보 연결. 이어서 만들면 중간 저장의 것으로 바뀐다 (blocks 같은 나머지 값은 아래 상태로 옮겨 감)
+  // carried: 이전 기록의 촬영일 수치를 시작 값으로 가져왔는지 (안내 문구용)
+  const [prev, setPrev] = useState<{ id: string; title: string; carried: boolean } | null>(
+    prevProp ? { id: prevProp.id, title: prevProp.title, carried: prevProp.blocks.length > 0 } : null,
+  );
   const [step, setStep] = useState<Step>(1);
-  const [template, setTemplate] = useState<Template>(prev?.template ?? "cover");
+  const [template, setTemplate] = useState<Template>(prevProp?.template ?? "cover");
   const [photos, setPhotos] = useState<UploadPhoto[]>([]);
   const [pledge, setPledge] = useState(false);
-  const [title, setTitle] = useState(prev ? `${prev.title}, 그 후`.slice(0, TITLE_MAX) : "");
+  const [title, setTitle] = useState(prevProp ? `${prevProp.title}, 그 후`.slice(0, TITLE_MAX) : "");
   const [subtitle, setSubtitle] = useState("");
-  const [theme, setTheme] = useState(prev?.theme || THEMES[3]);
+  const [theme, setTheme] = useState(prevProp?.theme || THEMES[3]);
   const [period, setPeriod] = useState("");
-  const [blocks, setBlocks] = useState<Block[]>(prev?.blocks ?? []);
+  const [blocks, setBlocks] = useState<Block[]>(prevProp?.blocks ?? []);
   const [code, setCode] = useState("");
   const [codeState, setCodeState] = useState<{ ok: boolean; msg: string; partner?: string; code?: string } | null>(null);
   const [consent, setConsent] = useState(false);
@@ -43,38 +54,96 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
   const [pending, start] = useTransition();
   const done = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  // 빼거나 떠나서 더는 필요 없는 사진: 올리기·처리가 끝나는 대로 Storage 에서 지운다
+  const dropped = useRef(new Set<string>());
+  const leaving = useRef(false);
+  // 이번에 고른 사진 묶음 (버튼에 'n/m' 으로 보여 줄 m)
+  const [batch, setBatch] = useState(0);
 
   const uploading = photos.filter((p) => p.status === "uploading").length;
-  const ready = photos.filter((p) => p.status === "ready");
+  const ready = useMemo(() => photos.filter((p) => p.status === "ready"), [photos]);
+  if (!uploading && batch) setBatch(0);
+  const busyLabel = `사진 올리는 중 ${Math.max(0, batch - uploading)}/${batch}`;
 
-  // 사진을 올린 뒤 만들기 전에 떠나려 하면 확인
+  // 처음 열 때: 같은 기기에 만들다 만 화보가 있으면 이어서 만들지 묻는다
   useEffect(() => {
-    const onBefore = (e: BeforeUnloadEvent) => {
-      if (!done.current && photos.length) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", onBefore);
-    return () => window.removeEventListener("beforeunload", onBefore);
-  }, [photos.length]);
+    const d = loadDraft(uid);
+    // 브라우저 저장소는 화면을 그린 뒤에만 읽을 수 있다 (서버 렌더와 맞추기 위해)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSaved(d);
+    setMode(d ? "offer" : "edit");
+  }, [uid]);
+
+  // 다 올린 사진이 있으면 입력을 중간 저장. 사진을 다 빼면 지운다.
+  useEffect(() => {
+    if (mode !== "edit" || done.current) return;
+    if (!ready.length) {
+      if (!uploading) clearDraft(uid);
+      return;
+    }
+    saveDraft({
+      uid,
+      draftId,
+      step,
+      template,
+      prev: prev ? { id: prev.id, title: prev.title } : null,
+      photos: ready.map((p) => ({ id: p.id, width: p.width, height: p.height })),
+      pledge,
+      title,
+      subtitle,
+      theme,
+      period,
+      blocks,
+      visibility,
+    });
+  }, [mode, uid, draftId, step, template, prev, ready, uploading, pledge, title, subtitle, theme, period, blocks, visibility]);
+
+  /** 끝까지 못 올린 사진들 (떠날 때 치울 대상) */
+  const unfinished = () => photos.filter((p) => p.status === "uploading").map((p) => p.id);
+  const guard = useLeaveGuard({
+    active: uploading > 0,
+    onLeave: () => {
+      leaving.current = true;
+      // 아직 Storage 에 올라가는 중이면 끝나는 대로 uploadOne 이 지운다. 이미 올라간 것도 지금 한 번 지운다.
+      for (const id of unfinished()) {
+        dropped.current.add(id);
+        void discardPhoto(draftId, id);
+      }
+    },
+    onUnload: () => {
+      const ids = unfinished();
+      if (ids.length) navigator.sendBeacon("/me/new/discard", new Blob([JSON.stringify({ draftId, ids })], { type: "application/json" }));
+    },
+  });
 
   const patch = (id: string, p: Partial<UploadPhoto>) =>
     setPhotos((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
 
-  async function uploadOne(file: File, id: string) {
+  async function uploadOne(file: File, id: string, draft: string) {
+    // 뺐거나 떠난 사진이면 여기서 그만두고 남은 파일을 지운다
+    const gone = () => {
+      if (!dropped.current.has(id)) return false;
+      void discardPhoto(draft, id);
+      return true;
+    };
     const prepared = await prepareImage(file);
     if (!prepared.ok) {
       patch(id, { status: "error", error: prepared.error });
       return;
     }
+    if (dropped.current.has(id)) return;
     patch(id, { preview: URL.createObjectURL(prepared.blob) });
     const supabase = getBrowserClient();
     const { error } = await supabase.storage
       .from("photos")
-      .upload(`${uid}/${draftId}/${id}/original`, prepared.blob, { contentType: prepared.type, upsert: false });
+      .upload(`${uid}/${draft}/${id}/original`, prepared.blob, { contentType: prepared.type, upsert: false });
+    if (gone()) return;
     if (error) {
       patch(id, { status: "error", error: "사진을 올리지 못했어요. 다시 시도해 주세요." });
       return;
     }
-    const r = await processPhoto(draftId, id);
+    const r = await processPhoto(draft, id);
+    if (gone()) return;
     if (r.ok) patch(id, { status: "ready", width: r.width, height: r.height });
     else patch(id, { status: "error", error: r.error });
   }
@@ -89,6 +158,7 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
     }
     setErr("");
     const items = files.map((f) => ({ f, id: crypto.randomUUID() }));
+    setBatch((b) => b + items.length);
     setPhotos((cur) => [
       ...cur,
       ...items.map(({ id }) => ({ id, preview: "", status: "uploading" as const, width: null, height: null })),
@@ -96,9 +166,9 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
     // 동시에 3장씩
     let next = 0;
     const worker = async () => {
-      while (next < items.length) {
+      while (next < items.length && !leaving.current) {
         const it = items[next++];
-        await uploadOne(it.f, it.id);
+        await uploadOne(it.f, it.id, draftId);
       }
     };
     await Promise.all([worker(), worker(), worker()]);
@@ -116,8 +186,52 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
   function remove(i: number) {
     const p = photos[i];
     setPhotos((list) => list.filter((_, k) => k !== i));
-    if (p.preview) URL.revokeObjectURL(p.preview);
-    if (p.status !== "error") void discardPhoto(draftId, p.id);
+    if (p.preview.startsWith("blob:")) URL.revokeObjectURL(p.preview);
+    // 올리는 중이면 끝나는 대로 uploadOne 이 지운다
+    if (p.status === "uploading") dropped.current.add(p.id);
+    else if (p.status !== "error") void discardPhoto(draftId, p.id);
+  }
+
+  async function onResume() {
+    if (!saved) return;
+    setResuming(true);
+    const r = await resumeDraft(saved.draftId, saved.photos.map((p) => p.id));
+    setResuming(false);
+    if (!r.ok) {
+      setErr(r.error);
+      return;
+    }
+    if (r.made) {
+      // 이미 그 내용으로 화보를 만들었음: 중간 저장만 지우고 새로 시작
+      clearDraft(uid);
+      setSaved(null);
+      setMode("edit");
+      return;
+    }
+    const url = new Map(r.photos.map((p) => [p.id, p.url]));
+    const kept = saved.photos.filter((p) => url.has(p.id));
+    setDraftId(saved.draftId);
+    setPhotos(kept.map((p) => ({ id: p.id, preview: url.get(p.id)!, status: "ready", width: p.width, height: p.height })));
+    setTemplate(saved.template);
+    setPrev(saved.prev ? { ...saved.prev, carried: false } : null);
+    setPledge(saved.pledge);
+    setTitle(saved.title);
+    setSubtitle(saved.subtitle);
+    setTheme(saved.theme);
+    setPeriod(saved.period);
+    setBlocks(saved.blocks);
+    setVisibility(saved.visibility);
+    setStep(resumeStep(saved, kept.length, PHOTO_MIN));
+    setErr(kept.length < saved.photos.length ? `사진 ${saved.photos.length - kept.length}장을 찾지 못했어요. 다시 올려주세요.` : "");
+    setMode("edit");
+  }
+
+  function onStartOver() {
+    if (saved) void discardDraft(saved.draftId);
+    clearDraft(uid);
+    setSaved(null);
+    setErr("");
+    setMode("edit");
   }
 
   function nextStep() {
@@ -175,14 +289,45 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
         return;
       }
       done.current = true;
+      clearDraft(uid);
       router.push(`/me/p/${r.id}?created=${visibility}`);
     });
   }
 
   const codeChanged = codeState && codeState.code !== code.trim().toUpperCase();
 
+  if (mode === "checking") return <div className="empty" aria-busy="true" />;
+  if (mode === "offer" && saved)
+    return (
+      <section className="stack" aria-labelledby="draft-title">
+        <h2 className="h2" id="draft-title">
+          만들던 화보가 있어요
+        </h2>
+        <div className="rcard stack">
+          <b>{saved.title.trim() || "제목 없는 화보"}</b>
+          <span className="small muted">
+            다 올린 사진 {saved.photos.length}장 · {TEMPLATES[saved.template][0]} · {savedAgo(saved.savedAt)}
+            {saved.prev ? ` · 「${saved.prev.title}」 후속` : ""}
+          </span>
+        </div>
+        {err && (
+          <p className="err" role="alert">
+            {err}
+          </p>
+        )}
+        <button className="btn primary block" type="button" onClick={onResume} disabled={resuming}>
+          {resuming ? "불러오는 중…" : "이어서 만들기"}
+        </button>
+        <button className="btn block" type="button" onClick={onStartOver} disabled={resuming}>
+          새로 만들기
+        </button>
+        <p className="small muted">새로 만들면 만들던 화보의 사진은 지워져요.</p>
+      </section>
+    );
+
   return (
     <>
+      <LeaveDialog open={guard.open} onStay={guard.stay} onLeave={guard.leave} />
       <div className="steps" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={step} aria-label={`${step} / 4단계`}>
         {[1, 2, 3, 4].map((i) => (
           <div key={i} className={i <= step ? "on" : ""} />
@@ -204,7 +349,7 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
             </div>
             {prev && (
               <p className="note">
-                「{prev.title}」의 후속 화보로 연결돼요.{prev.blocks.length ? " 이전 기록의 촬영일 수치를 시작 값으로 가져왔어요." : ""}
+                「{prev.title}」의 후속 화보로 연결돼요.{prev.carried ? " 이전 기록의 촬영일 수치를 시작 값으로 가져왔어요." : ""}
               </p>
             )}
           </>
@@ -261,9 +406,10 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
                 {photos.indexOf(p) + 1}번 사진 · {p.error}
               </p>
             ))}
-            <p className="small" style={{ fontVariantNumeric: "tabular-nums" }}>
+            <p className="small" style={{ fontVariantNumeric: "tabular-nums" }} aria-live="polite" data-testid="photo-count">
               {ready.length} / {PHOTO_MAX}장{uploading ? ` · ${uploading}장 올리는 중` : ""}
             </p>
+            {uploading > 0 && <p className="small muted">다 올라갈 때까지 이 화면에 있어 주세요. 다 올린 사진은 저장돼요.</p>}
             <label className="check note" style={{ color: "var(--ink)" }}>
               <input type="checkbox" checked={pledge} onChange={(e) => { setPledge(e.target.checked); if (e.target.checked) setErr(""); }} />
               <span>
@@ -379,24 +525,33 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
       )}
       <div className="row between">
         {step > 1 ? (
-          <button className="btn" type="button" onClick={prevStep} disabled={pending}>
+          <button className="btn" type="button" onClick={prevStep} disabled={pending || uploading > 0}>
             이전
           </button>
         ) : (
           <span />
         )}
         {step < 4 ? (
-          <button className="btn primary" type="button" onClick={nextStep}>
-            다음
+          <button className="btn primary" type="button" onClick={nextStep} disabled={uploading > 0}>
+            {uploading ? busyLabel : "다음"}
           </button>
         ) : (
-          <button className="btn primary" type="button" onClick={finish} disabled={pending || (!!codeState?.ok && !!codeChanged)}>
-            {pending ? "만드는 중…" : "화보 만들기"}
+          <button className="btn primary" type="button" onClick={finish} disabled={pending || uploading > 0 || (!!codeState?.ok && !!codeChanged)}>
+            {uploading ? busyLabel : pending ? "만드는 중…" : "화보 만들기"}
           </button>
         )}
       </div>
     </>
   );
+}
+
+function savedAgo(at: number) {
+  const min = Math.max(0, Math.round((Date.now() - at) / 60000));
+  if (min < 1) return "방금 전";
+  if (min < 60) return `${min}분 전`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h}시간 전`;
+  return `${Math.round(h / 24)}일 전`;
 }
 
 function TemplateMini({ k }: { k: Template }) {
