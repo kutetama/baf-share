@@ -4,6 +4,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { processOriginal } from "@/lib/photos";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const ANON = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
@@ -36,13 +37,13 @@ async function makeUser(tag: string, name: string): Promise<U> {
 let jpeg: Buffer;
 const uuid = () => crypto.randomUUID();
 
-/** 사진 n장을 올리고(원본 + 축소본) create_pictorial 용 photos 배열을 돌려준다 */
+/** 사진 n장을 올리고(축소본·썸네일. 원본은 처리 직후 지워지므로 남지 않는다) create_pictorial 용 photos 배열을 돌려준다 */
 async function uploadPhotos(u: U, pid: string, n: number) {
   const photos = [];
   for (let i = 0; i < n; i++) {
     const id = uuid();
     const prefix = `${u.id}/${pid}/${id}`;
-    for (const f of ["original", "display.jpg", "thumb.jpg"]) {
+    for (const f of ["display.jpg", "thumb.jpg"]) {
       const { error } = await u.c.storage.from("photos").upload(`${prefix}/${f}`, jpeg, { contentType: "image/jpeg" });
       if (error) throw error;
     }
@@ -106,6 +107,20 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
     it("남의 폴더에는 못 올린다", async () => {
       const { error } = await B.c.storage.from("photos").upload(`${A.id}/${pid}/${uuid()}/original`, jpeg, { contentType: "image/jpeg" });
       expect(error).not.toBeNull();
+    });
+  });
+
+  describe("사진 처리 (원본은 남기지 않음)", () => {
+    it("초안 폴더에 원본을 올리고 처리하면 축소본·썸네일만 남는다", async () => {
+      const draft = uuid();
+      const pre = `${A.id}/${draft}/${uuid()}`;
+      const big = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: "#789" } }).jpeg().toBuffer();
+      expect((await A.c.storage.from("photos").upload(`${pre}/original`, big, { contentType: "image/jpeg" })).error).toBeNull();
+      const r = await processOriginal(A.c, pre);
+      expect(r).toEqual({ ok: true, width: 1440, height: 720 });
+      const { data } = await admin.storage.from("photos").list(pre);
+      expect((data ?? []).map((o) => o.name).sort()).toEqual(["display.jpg", "thumb.jpg"]);
+      await admin.storage.from("photos").remove([`${pre}/display.jpg`, `${pre}/thumb.jpg`]);
     });
   });
 
@@ -295,8 +310,12 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
       expect(prof!.display_name).toBe("주인");
       const ok = await anon.storage.from("photos").createSignedUrl(`${prefix}/display.jpg`, 60);
       expect(ok.data?.signedUrl).toBeTruthy();
+      // 원본은 처리 직후 지우지만, 남아 있더라도(처리 중·예전 데이터) 서명되면 안 된다
+      const up = await A.c.storage.from("photos").upload(`${prefix}/original`, jpeg, { contentType: "image/jpeg" });
+      expect(up.error).toBeNull();
       const orig = await anon.storage.from("photos").createSignedUrl(`${prefix}/original`, 60);
       expect(orig.data?.signedUrl ?? null).toBeNull();
+      await admin.storage.from("photos").remove([`${prefix}/original`]);
     });
     it("남의 이름은 공개 화보가 없으면 안 보인다", async () => {
       expect((await anon.from("profiles").select("id").eq("id", B.id)).data).toEqual([]);

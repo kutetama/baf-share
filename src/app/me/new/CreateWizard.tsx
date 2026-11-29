@@ -227,7 +227,7 @@ export function CreateWizard({ uid, prev, isAdmin = false }: { uid: string; prev
                 />
               </label>
             </div>
-            <p className="small muted">원본은 비공개 저장소에만 두고, 화보에는 줄인 사진만 보여요. 위치 정보(EXIF)는 지워요.</p>
+            <p className="small muted">원본은 줄인 사진을 만든 뒤 바로 지우고, 화보에는 줄인 사진만 보여요. 위치 정보(EXIF)는 지워요.</p>
             {photos.length ? (
               <div className="uploads">
                 {photos.map((x, i) => (
