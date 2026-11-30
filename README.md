@@ -66,6 +66,7 @@ npm run dev           # http://localhost:3000
 | `npm run db:reset` | DB를 마이그레이션+시드 상태로 초기화 (만든 화보 모두 지워짐) |
 | `npm run db:stop` | 로컬 Supabase 중지 |
 | `npm run storage:drop-originals -- --dry-run` | 예전에 남은 사진 원본(`…/original`) 수·용량 확인. `--apply` 로 지움(축소본·썸네일이 있는 것만). 클라우드는 그 프로젝트의 `NEXT_PUBLIC_SUPABASE_URL` · `SUPABASE_SECRET_KEY` 를 환경 변수로 줌 |
+| `npm run seed:test-pictorials -- --dir <폴더>` | 운영자 계정에 AI 생성 사진으로 만든 테스트 화보 5편 미리 보기. `--apply` 로 만듦(이미 있으면 지우고 다시 만듦), `--remove` 로 화보·초대코드·Storage 객체를 지움. 시드 화보는 이름 기반 고정 id 로 구분함(화면에는 표시 없음). 운영자 계정에서만 돎(AI 사진은 관리자 테스트용만 허용, 2026-11-29). 클라우드는 위와 같이 환경 변수로 줌 |
 
 ### 운영 화면 (`/admin`, 운영자만)
 
@@ -110,6 +111,7 @@ scripts/
   write-env.mjs       로컬 Supabase 키로 .env.local 생성
   create-account.mjs  오너(운영자)·파트너 계정 만들기 (가입이 닫혀 있으므로)
   drop-originals.mjs  예전에 남은 사진 원본 정리 (한 번 돌리는 용)
+  seed-test-pictorials.mjs  운영자 계정용 테스트 화보 시드 (AI 생성 사진, --remove 로 지움)
 tests/unit            블록 정리·페이지 순서·단계 검증 등
 tests/db              RLS 통합 테스트 (주인·남·익명·운영자·파트너 시점)
 ```
