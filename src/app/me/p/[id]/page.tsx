@@ -17,15 +17,23 @@ const CREATED: Record<string, string> = {
   public: "화보를 만들고 공개를 신청했어요. 심사 후 노출돼요.",
 };
 
+const EDITED: Record<string, string> = {
+  saved: "화보 내용을 저장했어요.",
+  none: "화보 내용을 저장했어요.",
+  pending: "화보 내용을 저장했어요. 바뀐 내용은 심사 후 공개돼요.",
+  approved: "화보 내용을 저장했어요. 승인받은 내용 그대로라 바로 공개돼요.",
+  rejected: "화보 내용을 저장했어요. 공개하려면 공개를 다시 신청해 주세요.",
+};
+
 export default async function ManagePage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ created?: string }>;
+  searchParams: Promise<{ created?: string; edited?: string }>;
 }) {
   const { id } = await params;
-  const { created } = await searchParams;
+  const { created, edited } = await searchParams;
   const supabase = await getServerClient();
   const uid = await getUserId(supabase);
   if (!uid) redirect(`/login?next=/me/p/${id}`);
@@ -43,7 +51,7 @@ export default async function ManagePage({
 
   return (
     <Shell back="/me" title="화보 관리">
-      <ToastProvider initial={created ? CREATED[created] : undefined}>
+      <ToastProvider initial={created ? CREATED[created] : edited ? EDITED[edited] : undefined}>
         <section>
           <div className="rhead">
             <div className="thumb" style={{ width: 84 }}>
@@ -68,6 +76,9 @@ export default async function ManagePage({
           <div className="row">
             <Link className="btn primary" href={`/p/${p.id}`}>
               화보 보기
+            </Link>
+            <Link className="btn" href={`/me/p/${p.id}/edit`}>
+              내용 편집
             </Link>
             {p.visibility === "link" && link && (
               <Link className="btn" href={`/s/${link.token}`} target="_blank" rel="noreferrer">

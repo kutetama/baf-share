@@ -8,6 +8,7 @@ import { ADMIN_TEST_NOTE, pledgeText } from "@/lib/guidelines";
 import { prepareImage } from "@/lib/image-file";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { clearDraft, loadDraft, resumeStep, saveDraft, type WizardDraft } from "@/lib/wizard-draft";
+import { TemplateMini } from "@/components/TemplateMini";
 import { checkInviteCode, createPictorial, discardDraft, discardPhoto, processPhoto, resumeDraft } from "../actions";
 import { BlocksEditor } from "./BlocksEditor";
 import { LeaveDialog, useLeaveGuard } from "./LeaveGuard";
@@ -552,25 +553,4 @@ function savedAgo(at: number) {
   const h = Math.round(min / 60);
   if (h < 24) return `${h}시간 전`;
   return `${Math.round(h / 24)}일 전`;
-}
-
-function TemplateMini({ k }: { k: Template }) {
-  const ph = (a: string, b: string) => (
-    <div className="photo ph" style={{ "--a": a, "--b": b, "--x": "48%" } as React.CSSProperties} />
-  );
-  if (k === "cover")
-    return (
-      <div className="mini">
-        {ph("#2D4A42", "#C8B6A2")}
-        <span className="mt">BAF</span>
-      </div>
-    );
-  if (k === "gallery") return <div className="mini gal">{ph("#3A3247", "#D6A78A")}</div>;
-  return (
-    <div className="mini doc">
-      <i />
-      <i />
-      {ph("#1E3A4C", "#9DC2BF")}
-    </div>
-  );
 }
