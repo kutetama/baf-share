@@ -7,6 +7,10 @@ export const BUCKET = "photos";
 // NFR-01: 뷰어에는 축소본만 보낸다. 원본(original)은 서명하지 않는다.
 export const DISPLAY_LONG_EDGE = 1440;
 export const THUMB_LONG_EDGE = 480;
+// sharp 설정. scripts/seed-test-pictorials.mjs 도 같은 값을 쓴다 (tests/unit/seed-test-pictorials.test.ts 가 확인).
+export const SHARP_INPUT = { failOn: "error", limitInputPixels: 120_000_000 } as const;
+export const DISPLAY_JPEG = { quality: 80, mozjpeg: true } as const;
+export const THUMB_JPEG = { quality: 76, mozjpeg: true } as const;
 export const SIGNED_URL_TTL = 60 * 60; // 1시간
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -35,16 +39,16 @@ export async function processOriginal(supabase: SupabaseClient, prefix: string):
   let display: { data: Buffer; info: OutputInfo };
   let thumb: Buffer;
   try {
-    const base = sharp(input, { failOn: "error", limitInputPixels: 120_000_000 }).rotate();
+    const base = sharp(input, SHARP_INPUT).rotate();
     display = await base
       .clone()
       .resize(DISPLAY_LONG_EDGE, DISPLAY_LONG_EDGE, { fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 80, mozjpeg: true })
+      .jpeg(DISPLAY_JPEG)
       .toBuffer({ resolveWithObject: true });
     thumb = await base
       .clone()
       .resize(THUMB_LONG_EDGE, THUMB_LONG_EDGE, { fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 76, mozjpeg: true })
+      .jpeg(THUMB_JPEG)
       .toBuffer();
   } catch {
     await supabase.storage.from(BUCKET).remove([originalPath(prefix)]);
