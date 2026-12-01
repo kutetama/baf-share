@@ -131,7 +131,21 @@ export function useLeaveGuard({ active, onLeave, onUnload }: Options) {
   return { open: !!pending, stay, leave };
 }
 
-export function LeaveDialog({ open, onStay, onLeave }: { open: boolean; onStay: () => void; onLeave: () => void }) {
+export function LeaveDialog({
+  open,
+  onStay,
+  onLeave,
+  title = "사진을 올리는 중이에요",
+  desc = "나가면 올리던 사진이 사라져요. 나갈까요?",
+  note = "다 올린 사진은 남아 있어서 다음에 이어서 만들 수 있어요.",
+}: {
+  open: boolean;
+  onStay: () => void;
+  onLeave: () => void;
+  title?: string;
+  desc?: string;
+  note?: string;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -154,9 +168,9 @@ export function LeaveDialog({ open, onStay, onLeave }: { open: boolean; onStay: 
       }}
     >
       <div className="in">
-        <b id="leave-title">사진을 올리는 중이에요</b>
-        <p id="leave-desc">나가면 올리던 사진이 사라져요. 나갈까요?</p>
-        <p className="small muted">다 올린 사진은 남아 있어서 다음에 이어서 만들 수 있어요.</p>
+        <b id="leave-title">{title}</b>
+        <p id="leave-desc">{desc}</p>
+        <p className="small muted">{note}</p>
         <div className="row">
           <button className="btn primary" type="button" onClick={onStay} autoFocus>
             계속 올리기

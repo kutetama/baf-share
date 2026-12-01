@@ -131,17 +131,28 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
         expect(error?.code, JSON.stringify(patch)).toBe("42501");
       }
     });
-    it("만든 뒤 글·블록·템플릿은 못 바꾼다 (편집 화면 전까지)", async () => {
-      for (const patch of [{ title: "바꿈" }, { blocks: [{ type: "quote", body: "x" }] }, { template: "docu" }]) {
-        const { error } = await A.c.from("pictorials").update(patch).eq("id", pid);
-        expect(error?.code, JSON.stringify(patch)).toBe("42501");
-      }
+    it("만든 뒤에도 주인은 글·블록·템플릿을 바꿀 수 있다 (편집)", async () => {
+      const r = await createPictorial(A);
+      const { error } = await A.c
+        .from("pictorials")
+        .update({ title: "바꿈", blocks: [{ type: "quote", body: "x" }], template: "docu" })
+        .eq("id", r.id);
+      expect(error).toBeNull();
+      const { data } = await A.c.from("pictorials").select("title, template, blocks").eq("id", r.id).single();
+      expect(data).toEqual({ title: "바꿈", template: "docu", blocks: [{ type: "quote", body: "x" }] });
     });
-    it("사진 행은 만든 뒤 바꾸거나 뺄 수 없다", async () => {
-      const u = await A.c.from("pictorial_photos").update({ position: 5 }).eq("pictorial_id", pid);
-      expect(u.error?.code).toBe("42501");
-      const d = await A.c.from("pictorial_photos").delete().eq("pictorial_id", pid);
-      expect(d.error?.code).toBe("42501");
+    it("주인은 사진 순서를 바꾸고 뺄 수 있다", async () => {
+      const r = await createPictorial(A);
+      const { data: ph } = await A.c.from("pictorial_photos").select("id").eq("pictorial_id", r.id).order("position");
+      expect((await A.c.from("pictorial_photos").update({ position: 10 }).eq("id", ph![0].id)).error).toBeNull();
+      const d = await A.c.from("pictorial_photos").delete().eq("id", ph![2].id).select();
+      expect(d.error).toBeNull();
+      expect(d.data).toHaveLength(1);
+    });
+    it("남은 사진 행을 바꾸거나 뺄 수 없다", async () => {
+      const { data: ph } = await admin.from("pictorial_photos").select("id").eq("pictorial_id", pid).order("position");
+      expect((await B.c.from("pictorial_photos").update({ position: 10 }).eq("id", ph![0].id).select()).data).toEqual([]);
+      expect((await B.c.from("pictorial_photos").delete().eq("id", ph![0].id).select()).data).toEqual([]);
     });
     it("만들어진 화보의 사진 파일은 주인도 덮어쓰거나 지울 수 없다", async () => {
       const up = await A.c.storage.from("photos").upload(`${prefix}/display.jpg`, jpeg, { contentType: "image/jpeg", upsert: true });
@@ -149,6 +160,24 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
       await A.c.storage.from("photos").remove([`${prefix}/display.jpg`]);
       const { data } = await admin.storage.from("photos").list(prefix);
       expect(data!.map((o) => o.name)).toContain("display.jpg");
+    });
+    it("편집에서 뺀 사진 행을 지우면 그 파일은 주인이 지울 수 있다", async () => {
+      const r = await createPictorial(A);
+      const { data: ph } = await admin.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", r.id).order("position");
+      expect((await A.c.from("pictorial_photos").delete().eq("id", ph![0].id)).error).toBeNull();
+      const rm = await A.c.storage.from("photos").remove([`${ph![0].storage_path}/display.jpg`, `${ph![0].storage_path}/thumb.jpg`]);
+      expect(rm.error).toBeNull();
+      const { data } = await admin.storage.from("photos").list(ph![0].storage_path);
+      expect(data ?? []).toEqual([]);
+    });
+    it("편집에서 새 사진은 만들어진 화보 폴더에 올려 처리할 수 있다", async () => {
+      const r = await createPictorial(A);
+      const pre = `${A.id}/${r.id}/${uuid()}`;
+      const big = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: "#789" } }).jpeg().toBuffer();
+      expect((await A.c.storage.from("photos").upload(`${pre}/original`, big, { contentType: "image/jpeg" })).error).toBeNull();
+      expect(await processOriginal(A.c, pre)).toEqual({ ok: true, width: 1440, height: 720 });
+      const { data } = await admin.storage.from("photos").list(pre);
+      expect((data ?? []).map((o) => o.name).sort()).toEqual(["display.jpg", "thumb.jpg"]);
     });
     it("insert 로 verified 나 남의 owner_id 를 넣을 수 없다", async () => {
       const r1 = await A.c.from("pictorials").insert({ title: "x", verified: true });
@@ -199,6 +228,117 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
     it("익명은 못 부른다", async () => {
       const { error } = await anon.rpc("create_pictorial", { p: { title: "x", photos: [] } });
       expect(error).not.toBeNull();
+    });
+  });
+
+  describe("편집 (update_pictorial)", () => {
+    /** 사진 목록을 RPC 입력 모양으로 */
+    const list = (rows: { id: string; storage_path: string }[]) =>
+      rows.map((x) => ({ id: x.id, storage_path: x.storage_path, width: 8, height: 10 }));
+    const edit = (id: string, photos: ReturnType<typeof list>, extra: Record<string, unknown> = {}) =>
+      A.c.rpc("update_pictorial", { p: { id, title: "편집한 화보", template: "cover", blocks: [], photos, ...extra } });
+
+    for (const variant of ["display.jpg", "thumb.jpg"]) {
+      it(`승인 사진 행 삭제 → ${variant} 바꿔치기 → 같은 경로 복원으로 심사를 우회할 수 없다`, async () => {
+        const r = await createPictorial(A, { visibility: "public", title: "원래" });
+        expect(r.error).toBeNull();
+        expect((await admin.from("pictorials").update({ review: "approved" }).eq("id", r.id)).error).toBeNull();
+        const original = (await admin.from("pictorials").select("content_hash").eq("id", r.id).single()).data!.content_hash;
+        const { data: rows } = await A.c.from("pictorial_photos").select("*").eq("pictorial_id", r.id).order("position");
+        const photo = rows![1];
+        expect((await A.c.from("pictorial_photos").delete().eq("id", photo.id)).error).toBeNull();
+        const changed = await sharp({ create: { width: 8, height: 10, channels: 3, background: "#f00" } }).jpeg().toBuffer();
+        expect((await A.c.storage.from("photos").upload(`${photo.storage_path}/${variant}`, changed, { contentType: "image/jpeg", upsert: true })).error).toBeNull();
+        const { id, pictorial_id, position, storage_path, width, height } = photo;
+        expect((await A.c.from("pictorial_photos").insert({ id, pictorial_id, position, storage_path, width, height })).error).toBeNull();
+        const restored = (await admin.from("pictorials").select("content_hash, approved_content_hash, approved_at, review").eq("id", r.id).single()).data!;
+        expect(restored.content_hash).toBe(original); // same paths, different image bytes
+        expect(restored.review).toBe("pending");
+        expect(restored.approved_content_hash).toBeNull();
+        expect(restored.approved_at).toBeNull();
+        expect((await anon.from("pictorials").select("id").eq("id", r.id)).data).toEqual([]);
+        // A fresh review can publish the new bytes normally.
+        expect((await admin.from("pictorials").update({ review: "approved" }).eq("id", r.id)).error).toBeNull();
+        expect((await anon.from("pictorials").select("id").eq("id", r.id)).data).toHaveLength(1);
+      });
+    }
+
+    it("비공개로 내린 뒤 사진을 삭제해도 이전 승인을 잊고, 다시 공개할 때 재심사한다", async () => {
+      const r = await createPictorial(A, { visibility: "public", title: "원래" });
+      expect((await admin.from("pictorials").update({ review: "approved" }).eq("id", r.id)).error).toBeNull();
+      expect((await A.c.from("pictorials").update({ visibility: "private" }).eq("id", r.id)).error).toBeNull();
+      const { data: ph } = await A.c.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", r.id).order("position");
+      const extra = await uploadPhotos(A, r.id, 1);
+      expect((await edit(r.id, list([ph![0], ph![1], extra[0]]), { title: "원래" })).error).toBeNull();
+      expect((await admin.from("pictorials").select("approved_content_hash").eq("id", r.id).single()).data!.approved_content_hash).toBeNull();
+      expect((await edit(r.id, list(ph!), { title: "원래" })).error).toBeNull();
+      expect((await A.c.from("pictorials").update({ visibility: "public" }).eq("id", r.id)).error).toBeNull();
+      expect((await admin.from("pictorials").select("review").eq("id", r.id).single()).data!.review).toBe("pending");
+    });
+
+    it("주인은 글·블록·사진 순서를 한 번에 바꾸고, 사진을 넣고 뺄 수 있다", async () => {
+      const r = await createPictorial(A);
+      const { data: ph } = await A.c.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", r.id).order("position");
+      const extra = await uploadPhotos(A, r.id, 1);
+      const order = [ph![2], ph![0], extra[0]]; // 둘째 사진은 뺀다
+      const { error } = await edit(r.id, list(order), {
+        title: "편집한 화보",
+        subtitle: "부제",
+        theme: "테마",
+        period: "8주",
+        template: "docu",
+        blocks: [{ type: "quote", body: "한 줄" }],
+      });
+      expect(error).toBeNull();
+      const { data: p } = await A.c.from("pictorials").select("title, subtitle, theme, period, template, blocks").eq("id", r.id).single();
+      expect(p).toMatchObject({ title: "편집한 화보", subtitle: "부제", theme: "테마", period: "8주", template: "docu" });
+      expect(p!.blocks).toEqual([{ type: "quote", body: "한 줄" }]);
+      const { data: after } = await A.c.from("pictorial_photos").select("id").eq("pictorial_id", r.id).order("position");
+      expect(after!.map((x) => x.id)).toEqual(order.map((x) => x.id));
+      expect((await admin.from("pictorial_photos").select("id").eq("id", ph![1].id)).data).toEqual([]);
+    });
+
+    it("사진 3장 미만이거나 남의 사진이면 거절하고, 실패하면 아무것도 바뀌지 않는다", async () => {
+      const r = await createPictorial(A, { title: "원래" });
+      const { data: ph } = await A.c.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", r.id).order("position");
+      expect((await edit(r.id, list(ph!.slice(0, 2)))).error?.message).toContain("photo_count");
+      const theirs = await uploadPhotos(B, r.id, 1);
+      expect((await edit(r.id, [...list(ph!), ...list(theirs)])).error?.message).toMatch(/photo_path|photo_missing|photo_duplicate/);
+      const { data: p } = await A.c.from("pictorials").select("title").eq("id", r.id).single();
+      expect(p!.title).toBe("원래");
+      expect((await admin.from("pictorial_photos").select("id").eq("pictorial_id", r.id)).data).toHaveLength(3);
+    });
+
+    it("남은 부를 수 없고, 남의 사진 행은 못 바꾸거나 뺀다", async () => {
+      const r = await createPictorial(A);
+      const { data: ph } = await admin.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", r.id).order("position");
+      const { error } = await B.c.rpc("update_pictorial", {
+        p: { id: r.id, title: "탈취", template: "cover", blocks: [], photos: list(ph!) },
+      });
+      expect(error?.message).toContain("not_owner");
+      expect((await B.c.from("pictorial_photos").update({ position: 10 }).eq("id", ph![0].id).select()).data).toEqual([]);
+      expect((await B.c.from("pictorial_photos").delete().eq("id", ph![0].id).select()).data).toEqual([]);
+    });
+
+    it("축소본이 없는 새 사진은 거절", async () => {
+      const r = await createPictorial(A);
+      const { data: ph } = await A.c.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", r.id).order("position");
+      const ghost = uuid();
+      const photos = [...list(ph!.slice(0, 2)), { id: ghost, storage_path: `${A.id}/${r.id}/${ghost}`, width: 8, height: 10 }];
+      expect((await edit(r.id, photos)).error?.message).toContain("photo_missing");
+    });
+
+    it("공개 중 승인된 화보도 편집하면 재심사, 승인된 내용으로 되돌리면 바로 공개", async () => {
+      const r = await createPictorial(A, { visibility: "public", title: "원래" });
+      await admin.from("pictorials").update({ review: "approved" }).eq("id", r.id);
+      const { data: ph } = await A.c.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", r.id).order("position");
+      const review = async () => (await admin.from("pictorials").select("review").eq("id", r.id).single()).data!.review;
+      expect((await edit(r.id, list(ph!), { title: "바뀜" })).error).toBeNull();
+      expect(await review()).toBe("pending");
+      expect((await anon.from("pictorials").select("id").eq("id", r.id)).data).toEqual([]);
+      expect((await edit(r.id, list(ph!), { title: "원래" })).error).toBeNull();
+      expect(await review()).toBe("approved");
+      expect((await anon.from("pictorials").select("id").eq("id", r.id)).data).toHaveLength(1);
     });
   });
 
@@ -402,7 +542,7 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
       await admin.from("pictorials").update({ subtitle: "" }).eq("id", id);
       expect((await review(id)).review).toBe("approved");
     });
-    it("사진 순서가 바뀌거나 사진이 빠지면 재심사, 되돌리면 승인 유지", async () => {
+    it("사진 순서 복원은 승인 유지, 사진 행을 삭제했다 복원하면 재심사", async () => {
       const { data: ph } = await admin.from("pictorial_photos").select("id, position").eq("pictorial_id", id).order("position");
       // 첫 사진(커버)과 둘째 자리를 맞바꾼다
       await admin.from("pictorial_photos").update({ position: 19 }).eq("id", ph![0].id);
@@ -416,6 +556,10 @@ describe.skipIf(!ready)("RLS · Storage · RPC", () => {
       const { data: removed } = await admin.from("pictorial_photos").delete().eq("id", ph![2].id).select();
       expect((await review(id)).review).toBe("pending");
       await admin.from("pictorial_photos").insert(removed![0]);
+      expect((await review(id)).review).toBe("pending");
+      expect((await review(id)).approved_content_hash).toBeNull();
+      // Deletion unlocked the image bytes, so only a new review can approve.
+      await admin.from("pictorials").update({ review: "approved" }).eq("id", id);
       expect((await review(id)).review).toBe("approved");
     });
     it("공개 범위·파트너 동의·비노출은 내용이 아니라 재심사하지 않는다", async () => {

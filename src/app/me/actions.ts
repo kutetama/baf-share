@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { blocksSchema, cleanBlocks, LIMITS, storyChars } from "@/lib/blocks";
 import { STORY_TOO_LONG } from "@/lib/draft";
-import { PERIOD_MAX, PHOTO_MAX, PHOTO_MIN, SUBTITLE_MAX, TEMPLATE_KEYS, TITLE_MAX } from "@/lib/constants";
+import { PERIOD_MAX, PHOTO_MAX, PHOTO_MIN, SUBTITLE_MAX, TEMPLATE_KEYS, TITLE_MAX, type Review } from "@/lib/constants";
+import { removedPhotoPaths } from "@/lib/edit";
 import { BUCKET, isUuid, photoPrefix, processOriginal, removePhotoObjects, signPhotoUrls } from "@/lib/photos";
 import { getServerClient, getUserId } from "@/lib/supabase/server";
 
@@ -190,6 +191,105 @@ async function ownPictorial(id: string) {
 }
 
 const NOT_FOUND = { ok: false as const, error: "화보를 찾을 수 없어요." };
+
+// ---------------------------------------------------------------------------
+// 편집: 글·블록·템플릿·사진 구성 (승인 뒤 내용이 바뀌면 트리거가 재심사)
+// ---------------------------------------------------------------------------
+const editSchema = z.object({
+  id: z.uuid(),
+  template: z.enum(TEMPLATE_KEYS as [string, ...string[]]),
+  title: z.string().trim().min(1, "커버 문구를 적어주세요.").max(TITLE_MAX),
+  subtitle: z.string().trim().max(SUBTITLE_MAX),
+  theme: z.string().trim().max(30),
+  period: z.string().trim().max(PERIOD_MAX),
+  blocks: z.unknown(),
+  photos: z
+    .array(z.object({ id: z.uuid(), width: z.number().int().nullable(), height: z.number().int().nullable() }))
+    .min(PHOTO_MIN, `사진을 ${PHOTO_MIN}장 이상 남겨주세요.`)
+    .max(PHOTO_MAX, `사진은 ${PHOTO_MAX}장까지예요.`),
+});
+export type EditInput = z.input<typeof editSchema>;
+
+const EDIT_RPC_ERRORS: Record<string, string> = {
+  not_owner: "화보를 찾을 수 없어요.",
+  photo_missing: "새로 올린 사진을 찾지 못했어요. 사진을 다시 올려주세요.",
+  photo_count: `사진은 ${PHOTO_MIN}장부터 ${PHOTO_MAX}장까지예요.`,
+  photo_path: "사진 경로가 올바르지 않아요. 사진을 다시 올려주세요.",
+  photo_duplicate: "같은 사진이 두 번 들어갔어요. 사진을 다시 골라주세요.",
+};
+
+export async function updatePictorial(input: EditInput): Promise<Result<{ review: Review }>> {
+  const parsed = editSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "입력을 확인해 주세요." };
+  const d = parsed.data;
+  const blocks = cleanBlocks(d.blocks);
+  if (!blocksSchema.safeParse(blocks).success) return { ok: false, error: "이야기 블록을 확인해 주세요." };
+  if (storyChars(blocks) > LIMITS.storyChars) return { ok: false, error: STORY_TOO_LONG };
+
+  const own = await ownPictorial(d.id);
+  if (!own) return NOT_FOUND;
+
+  // RPC 가 지우는 사진 행의 파일은 커밋 뒤에 서버가 지운다 (그때 Storage 잠금이 풀려 있다)
+  const { data: before } = await own.supabase.from("pictorial_photos").select("id, storage_path").eq("pictorial_id", d.id);
+
+  const { error } = await own.supabase.rpc("update_pictorial", {
+    p: {
+      id: d.id,
+      title: d.title,
+      subtitle: d.subtitle,
+      theme: d.theme,
+      period: d.period,
+      template: d.template,
+      blocks,
+      photos: d.photos.map((x) => ({
+        id: x.id,
+        storage_path: photoPrefix(own.uid, d.id, x.id),
+        width: x.width,
+        height: x.height,
+      })),
+    },
+  });
+  if (error) {
+    const key = Object.keys(EDIT_RPC_ERRORS).find((k) => error.message.includes(k));
+    if (!key && error.code === "23514") return { ok: false, error: "커버 문구나 이야기 블록을 확인해 주세요." };
+    if (!key) console.error("[updatePictorial] rpc failed", error.code, error.message);
+    return { ok: false, error: key ? EDIT_RPC_ERRORS[key] : "화보를 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요." };
+  }
+
+  const removed = removedPhotoPaths((before ?? []) as { id: string; storage_path: string }[], d.photos.map((x) => x.id));
+  if (removed.length) {
+    const rm = await removePhotoObjects(own.supabase, removed);
+    if (rm.error) console.error("[updatePictorial] storage cleanup failed", d.id, removed, rm.error.message);
+  }
+
+  const { data } = await own.supabase.from("pictorials").select("review").eq("id", d.id).single();
+  revalidatePath(`/me/p/${d.id}`);
+  revalidatePath(`/p/${d.id}`);
+  revalidatePath("/me");
+  return { ok: true, review: (data as { review: Review } | null)?.review ?? "none" };
+}
+
+/** 편집 화면에서 새로 올렸다가 뺀 사진의 Storage 객체 지우기 (아직 화보 사진 행이 없는 것만) */
+export async function discardEditPhoto(pictorialId: string, photoId: string): Promise<Result> {
+  if (!isUuid(pictorialId) || !isUuid(photoId)) return { ok: false, error: "잘못된 요청이에요." };
+  const { supabase, uid } = await requireUser();
+  if (!uid) return AUTH_ERR;
+  const { data: owned, error: ownedError } = await supabase.from("pictorials").select("id").eq("id", pictorialId).eq("owner_id", uid).maybeSingle();
+  if (ownedError) return { ok: false, error: "화보를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." };
+  if (!owned) return { ok: true };
+  // 이미 화보에 들어간 사진 행은 건드리지 않는다 (지우기는 저장할 때 RPC 가 한다)
+  const { data: row, error: rowError } = await supabase
+    .from("pictorial_photos")
+    .select("id")
+    .eq("id", photoId)
+    .eq("pictorial_id", pictorialId)
+    .maybeSingle();
+  if (rowError) return { ok: false, error: "사진을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." };
+  if (row) return { ok: true };
+  const { error } = await removePhotoObjects(supabase, [photoPrefix(uid, pictorialId, photoId)]);
+  if (error) return { ok: false, error: "사진을 지우지 못했어요. 잠시 뒤 다시 시도해 주세요." };
+  return { ok: true };
+}
 
 export async function setVisibility(id: string, visibility: "private" | "link" | "public"): Promise<Result> {
   if (!["private", "link", "public"].includes(visibility)) return { ok: false, error: "잘못된 요청이에요." };
