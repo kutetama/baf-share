@@ -43,6 +43,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .role{font-size:11px;letter-spacing:.06em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 9px}
 .iconbtn{border:0;background:transparent;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--muted)}
 .iconbtn:hover{background:var(--soft);color:var(--ink)}
+.surface-switch{flex-shrink:0;font-size:12px;white-space:nowrap}
+.top .brand,.top .iconbtn{flex-shrink:0;white-space:nowrap}
+@media (max-width:380px){.top{gap:4px}.top .iconbtn{padding-inline:4px}.top .brand small{display:none}}
 
 .main{display:flex;flex-direction:column;gap:28px;padding-block:20px}
 section{display:flex;flex-direction:column;gap:12px;min-width:0}

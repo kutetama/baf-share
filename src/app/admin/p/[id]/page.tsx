@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Shell } from "@/components/Shell";
 import { StatusPill } from "@/components/StatusPill";
 import { Viewer } from "@/components/Viewer";
 import { isUuid } from "@/lib/photos";
 import { buildViewerModel, getReadablePictorial } from "@/lib/pictorials";
 import { getServerClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/viewer";
+import { AdminMenu } from "../../AdminMenu";
 
 export const metadata: Metadata = { title: "심사용 열람 · 바프공유" };
 
@@ -34,13 +35,17 @@ export default async function AdminViewPage({
   if (error) notFound();
   const model = await buildViewerModel(supabase, p);
   return (
-    <Shell back={back} title="심사용 열람" wide>
+    <>
+      <section>
+        <Link className="iconbtn" href={back} aria-label="뒤로">← 뒤로</Link>
+        <AdminMenu tab={from} />
+      </section>
       <div className="banner">
         <div>
           <b>심사용 열람</b> · 관리자 열람 기록에 남아요. <StatusPill p={p} />
         </div>
       </div>
       <Viewer model={model} mode="admin" />
-    </Shell>
+    </>
   );
 }
