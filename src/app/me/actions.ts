@@ -274,17 +274,20 @@ export async function discardEditPhoto(pictorialId: string, photoId: string): Pr
   if (!isUuid(pictorialId) || !isUuid(photoId)) return { ok: false, error: "잘못된 요청이에요." };
   const { supabase, uid } = await requireUser();
   if (!uid) return AUTH_ERR;
-  const { data: owned } = await supabase.from("pictorials").select("id").eq("id", pictorialId).eq("owner_id", uid).maybeSingle();
+  const { data: owned, error: ownedError } = await supabase.from("pictorials").select("id").eq("id", pictorialId).eq("owner_id", uid).maybeSingle();
+  if (ownedError) return { ok: false, error: "화보를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." };
   if (!owned) return { ok: true };
   // 이미 화보에 들어간 사진 행은 건드리지 않는다 (지우기는 저장할 때 RPC 가 한다)
-  const { data: row } = await supabase
+  const { data: row, error: rowError } = await supabase
     .from("pictorial_photos")
     .select("id")
     .eq("id", photoId)
     .eq("pictorial_id", pictorialId)
     .maybeSingle();
+  if (rowError) return { ok: false, error: "사진을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." };
   if (row) return { ok: true };
-  await removePhotoObjects(supabase, [photoPrefix(uid, pictorialId, photoId)]);
+  const { error } = await removePhotoObjects(supabase, [photoPrefix(uid, pictorialId, photoId)]);
+  if (error) return { ok: false, error: "사진을 지우지 못했어요. 잠시 뒤 다시 시도해 주세요." };
   return { ok: true };
 }
 

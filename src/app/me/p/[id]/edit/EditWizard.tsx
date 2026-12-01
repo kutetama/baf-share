@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { TemplateMini } from "@/components/TemplateMini";
 import { cleanBlocks, LIMITS, storyChars, type Block } from "@/lib/blocks";
 import {
@@ -18,6 +18,7 @@ import {
 } from "@/lib/constants";
 import { STORY_TOO_LONG } from "@/lib/draft";
 import { editNotice } from "@/lib/edit";
+import { CLEANUP_RETRY_DELAY, EditUploads, queueEditCleanup, readEditCleanup } from "@/lib/edit-uploads";
 import { prepareImage } from "@/lib/image-file";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { discardEditPhoto, processPhoto, updatePictorial } from "../../../actions";
@@ -73,8 +74,53 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
   const [pending, start] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
   // 빼거나 떠나서 더는 필요 없는 새 사진: 올리기·처리가 끝나는 대로 Storage 에서 지운다
-  const dropped = useRef(new Set<string>());
+  const uploads = useRef(new EditUploads());
+  const [hasUnsavedUploads, setHasUnsavedUploads] = useState(false);
   const leaving = useRef(false);
+  const cleanupKey = `baf:edit-cleanup:${uid}:${p.id}`;
+  const journal = (ids: string[]) => {
+    try {
+      localStorage.setItem(cleanupKey, JSON.stringify(queueEditCleanup(localStorage.getItem(cleanupKey), ids, Date.now())));
+    } catch { /* Private mode/storage quota: immediate cleanup still runs. */ }
+  };
+  const abandon = () => {
+    leaving.current = true;
+    const ids = uploads.current.abandon();
+    journal(ids);
+    for (const id of ids) void discardEditPhoto(p.id, id).catch(() => {});
+  };
+
+  useEffect(() => {
+    const tracked = uploads.current;
+    leaving.current = false;
+    // Retry a missed beacon/network failure on the next editor visit. Wait for
+    // in-flight uploads/server processing to settle before draining the journal.
+    const retry = async () => {
+      let queue;
+      try { queue = readEditCleanup(localStorage.getItem(cleanupKey)); } catch { return; }
+      for (const [id, at] of Object.entries(queue)) {
+        if (Date.now() - at < CLEANUP_RETRY_DELAY) continue;
+        try {
+          const result = await discardEditPhoto(p.id, id);
+          if (!result.ok) continue;
+          const latest = readEditCleanup(localStorage.getItem(cleanupKey));
+          delete latest[id];
+          localStorage.setItem(cleanupKey, JSON.stringify(latest));
+        } catch { /* Leave the intent for the next retry. */ }
+      }
+    };
+    void retry();
+    const timer = window.setInterval(() => void retry(), CLEANUP_RETRY_DELAY);
+    return () => {
+      window.clearInterval(timer);
+      leaving.current = true;
+      const ids = tracked.abandon();
+      try {
+        localStorage.setItem(cleanupKey, JSON.stringify(queueEditCleanup(localStorage.getItem(cleanupKey), ids, Date.now())));
+      } catch { /* Best effort. */ }
+      for (const id of ids) void discardEditPhoto(p.id, id).catch(() => {});
+    };
+  }, [cleanupKey, p.id]);
   // 이번에 고른 사진 묶음 (버튼에 'n/m' 으로 보여 줄 m)
   const [batch, setBatch] = useState(0);
 
@@ -83,21 +129,15 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
   if (!uploading && batch) setBatch(0);
   const busyLabel = `사진 올리는 중 ${Math.max(0, batch - uploading)}/${batch}`;
 
-  /** 끝까지 못 올린 사진들 (떠날 때 치울 대상) */
-  const unfinished = () => photos.filter((x) => x.status === "uploading").map((x) => x.id);
   const guard = useLeaveGuard({
-    active: uploading > 0,
-    onLeave: () => {
-      leaving.current = true;
-      // 아직 Storage 에 올라가는 중이면 끝나는 대로 uploadOne 이 지운다. 이미 올라간 것도 지금 한 번 지운다.
-      for (const id of unfinished()) {
-        dropped.current.add(id);
-        void discardEditPhoto(p.id, id);
-      }
-    },
+    active: hasUnsavedUploads,
+    onLeave: abandon,
     onUnload: () => {
-      const ids = unfinished();
-      if (ids.length) navigator.sendBeacon(`/me/p/${p.id}/edit/discard`, new Blob([JSON.stringify({ ids })], { type: "application/json" }));
+      const ids = uploads.current.abandon();
+      journal(ids);
+      for (let i = 0; i < ids.length; i += PHOTO_MAX) {
+        navigator.sendBeacon(`/me/p/${p.id}/edit/discard`, new Blob([JSON.stringify({ ids: ids.slice(i, i + PHOTO_MAX) })], { type: "application/json" }));
+      }
     },
   });
 
@@ -107,8 +147,8 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
   async function uploadOne(file: File, id: string) {
     // 뺐거나 떠난 사진이면 여기서 그만두고 남은 파일을 지운다
     const gone = () => {
-      if (!dropped.current.has(id)) return false;
-      void discardEditPhoto(p.id, id);
+      if (!uploads.current.isDropped(id)) return false;
+      void discardEditPhoto(p.id, id).catch(() => {});
       return true;
     };
     const prepared = await prepareImage(file);
@@ -116,7 +156,7 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
       patch(id, { status: "error", error: prepared.error });
       return;
     }
-    if (dropped.current.has(id)) return;
+    if (uploads.current.isDropped(id)) return;
     patch(id, { preview: URL.createObjectURL(prepared.blob) });
     const supabase = getBrowserClient();
     const { error } = await supabase.storage
@@ -143,6 +183,8 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
     }
     setErr("");
     const items = files.map((f) => ({ f, id: crypto.randomUUID() }));
+    for (const { id } of items) uploads.current.add(id);
+    setHasUnsavedUploads(true);
     setBatch((b) => b + items.length);
     setPhotos((cur) => [
       ...cur,
@@ -174,9 +216,11 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
     setPhotos((list) => list.filter((_, k) => k !== i));
     if (x.preview.startsWith("blob:")) URL.revokeObjectURL(x.preview);
     // 올리는 중이면 끝나는 대로 uploadOne 이 지운다
-    if (x.status === "uploading") dropped.current.add(x.id);
-    // 새로 올린 사진은 저장 전에도 바로 치운다. 기존 사진 파일은 저장할 때 RPC 뒤에 지운다.
-    else if (x.isNew && x.status !== "error") void discardEditPhoto(p.id, x.id);
+    if (x.isNew) {
+      uploads.current.drop(x.id);
+      journal([x.id]);
+      void discardEditPhoto(p.id, x.id).catch(() => {});
+    }
   }
 
   function save() {
@@ -212,6 +256,7 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
         setErr(r.error);
         return;
       }
+      uploads.current.commit(ready.map((x) => x.id));
       router.push(`/me/p/${p.id}?edited=${p.visibility === "public" ? r.review : "saved"}`);
     });
   }
@@ -222,8 +267,9 @@ export function EditWizard({ uid, p, photos: initial, blocks: initialBlocks }: P
         open={guard.open}
         onStay={guard.stay}
         onLeave={guard.leave}
-        desc="나가면 올리던 사진은 지워져요. 나갈까요?"
-        note="이미 올린 사진과 저장한 내용은 화보에 그대로 남아 있어요. 저장하지 않은 글은 반영되지 않아요."
+        title="저장하지 않은 사진이 있어요"
+        desc="나가면 이번에 추가한 사진은 지워져요. 나갈까요?"
+        note="원래 화보의 사진과 저장한 내용은 그대로 남아요. 저장하지 않은 글은 반영되지 않아요."
       />
 
       <p className="note">{editNotice(p)}</p>
