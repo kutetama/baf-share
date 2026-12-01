@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getServerClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/viewer";
 
-type Tab = "explore" | "mine" | "partner" | "admin";
+type Tab = "explore" | "mine" | "partner";
 
 type Props = {
   children: React.ReactNode;
@@ -34,42 +34,27 @@ const ICONS: Record<Tab, React.ReactNode> = {
       <circle cx="12" cy="14" r="2.5" />
     </svg>
   ),
-  admin: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-      <path d="M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z" />
-      <path d="M9 12l2 2 4-4" />
-    </svg>
-  ),
 };
 
-/** 아래 탭에 붙일 숫자: 파트너는 안 읽은 문의, 운영자는 심사 대기 + 열린 신고 */
-async function badges(isAdmin: boolean, partnerIds: string[]) {
+/** 소속 파트너의 새 문의만 표시한다. 운영 큐는 관리자 콘솔에서만 조회한다. */
+async function unreadLeads(partnerIds: string[]) {
+  if (!partnerIds.length) return 0;
   const supabase = await getServerClient();
-  const [leads, pending, reports] = await Promise.all([
-    partnerIds.length
-      ? supabase.from("leads").select("id", { count: "exact", head: true }).in("partner_id", partnerIds).is("read_at", null)
-      : null,
-    isAdmin
-      ? supabase.from("pictorials").select("id", { count: "exact", head: true }).eq("visibility", "public").eq("review", "pending").eq("hidden", false)
-      : null,
-    isAdmin ? supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "open") : null,
-  ]);
-  return { partner: leads?.count ?? 0, admin: (pending?.count ?? 0) + (reports?.count ?? 0) };
+  const { count } = await supabase.from("leads").select("id", { count: "exact", head: true }).in("partner_id", partnerIds).is("read_at", null);
+  return count ?? 0;
 }
 
-/** 프로토타입의 상단 바 + 한 열 레이아웃 + 역할별 아래 탭 */
+/** 사용자 앱의 상단 바 + 한 열 레이아웃 + 사용자·소속 파트너 아래 탭 */
 export async function Shell({ children, back, title, wide, tab }: Props) {
   const v = await getViewer();
-  const isPartner = v.partnerIds.length > 0 || v.isAdmin;
   const tabs: { k: Tab; href: string; label: string }[] = v.uid
     ? [
         { k: "explore", href: "/", label: "둘러보기" },
         { k: "mine", href: "/me", label: "내 화보" },
-        ...(isPartner ? [{ k: "partner" as const, href: "/partner", label: "파트너" }] : []),
-        ...(v.isAdmin ? [{ k: "admin" as const, href: "/admin", label: "운영" }] : []),
+        ...(v.partnerIds.length ? [{ k: "partner" as const, href: "/partner", label: "파트너" }] : []),
       ]
     : [];
-  const n = tabs.length ? await badges(v.isAdmin, v.partnerIds) : { partner: 0, admin: 0 };
+  const partnerBadge = await unreadLeads(v.partnerIds);
 
   return (
     <div className={`app${wide ? " wide" : ""}${tabs.length ? " hasnav" : ""}`}>
@@ -89,6 +74,11 @@ export async function Shell({ children, back, title, wide, tab }: Props) {
             <span className="spacer" />
           </>
         )}
+        {v.isAdmin && (
+          <Link className="iconbtn surface-switch" href="/admin" prefetch={false}>
+            운영으로 전환
+          </Link>
+        )}
         {v.uid ? (
           <form action="/auth/signout" method="post">
             <button className="iconbtn" type="submit">
@@ -106,9 +96,9 @@ export async function Shell({ children, back, title, wide, tab }: Props) {
         <nav className="nav" aria-label="메뉴">
           <div className="in" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
             {tabs.map((t) => {
-              const badge = t.k === "partner" ? n.partner : t.k === "admin" ? n.admin : 0;
+              const badge = t.k === "partner" ? partnerBadge : 0;
               return (
-                <Link key={t.k} href={t.href} className={tab === t.k ? "on" : ""} aria-current={tab === t.k ? "page" : undefined}>
+                <Link key={t.k} href={t.href} prefetch={t.k === "partner" ? false : undefined} className={tab === t.k ? "on" : ""} aria-current={tab === t.k ? "page" : undefined}>
                   {ICONS[t.k]}
                   {t.label}
                   {badge > 0 && (

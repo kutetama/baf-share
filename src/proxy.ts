@@ -20,7 +20,17 @@ export async function proxy(request: NextRequest) {
     return res;
   };
 
-  let response = NextResponse.next({ request });
+  // 레이아웃에는 pathname/searchParams가 없으므로 관리자 로그인 후 돌아올 주소만 전달한다.
+  // 외부에서 보낸 동명 헤더는 버리고 실제 요청 URL로 덮어쓴다. 권한 검사는 여기서 하지 않는다.
+  const next = () => {
+    const headers = new Headers(request.headers);
+    headers.delete("x-baf-admin-path");
+    if (request.nextUrl.pathname === "/admin" || request.nextUrl.pathname.startsWith("/admin/")) {
+      headers.set("x-baf-admin-path", request.nextUrl.pathname + request.nextUrl.search);
+    }
+    return NextResponse.next({ request: { headers } });
+  };
+  let response = next();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return withVoter(response);
@@ -32,7 +42,7 @@ export async function proxy(request: NextRequest) {
       },
       setAll(cookiesToSet, headers) {
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
+        response = next();
         for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
         for (const [k, v] of Object.entries(headers ?? {})) response.headers.set(k, v);
       },

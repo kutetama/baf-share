@@ -70,10 +70,11 @@ export default async function PartnerDashboard({ searchParams }: { searchParams:
     <Shell tab="partner">
       <ToastProvider>
         <section>
+          <span className="small muted">{member ? "소속 파트너 업무" : "관리자 대행 열람"}</span>
           {partners.length > 1 && (
             <nav className="chips" aria-label="파트너 고르기">
               {partners.map((x) => (
-                <Link key={x.id} className={`chip${x.id === pt.id ? " on" : ""}`} href={`/partner?p=${x.id}`}>
+                <Link key={x.id} className={`chip${x.id === pt.id ? " on" : ""}`} href={`/partner?p=${x.id}`} prefetch={false} aria-current={x.id === pt.id ? "page" : undefined}>
                   {x.name}
                 </Link>
               ))}

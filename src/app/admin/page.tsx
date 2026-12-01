@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Shell } from "@/components/Shell";
 import { ToastProvider } from "@/components/Toast";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { auditText } from "@/lib/audit-text";
@@ -11,11 +10,9 @@ import { signPhotoUrls } from "@/lib/photos";
 import { getServerClient, type ServerClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/viewer";
 import { PickToggle, ReportActions, ReviewActions } from "./AdminCards";
+import { AdminMenu, TABS, type Tab } from "./AdminMenu";
 
 export const metadata: Metadata = { title: "운영 · 바프공유" };
-
-const TABS = ["review", "reports", "curation", "leads", "audit"] as const;
-type Tab = (typeof TABS)[number];
 
 type PRow = {
   id: string;
@@ -61,18 +58,6 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const tab: Tab = TABS.includes(sp.tab as Tab) ? (sp.tab as Tab) : "review";
   const supabase = await getServerClient();
 
-  const [{ count: pendN }, { count: openN }] = await Promise.all([
-    supabase.from("pictorials").select("id", { count: "exact", head: true }).eq("visibility", "public").eq("review", "pending").eq("hidden", false),
-    supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "open"),
-  ]);
-  const labels: Record<Tab, string> = {
-    review: `심사 ${pendN ?? 0}`,
-    reports: `신고 ${openN ?? 0}`,
-    curation: "큐레이션",
-    leads: "리드 통계",
-    audit: "기록",
-  };
-
   let body: React.ReactNode;
   if (tab === "review") body = await ReviewTab(supabase);
   else if (tab === "reports") body = await ReportsTab(supabase);
@@ -81,21 +66,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   else body = await AuditTab(supabase);
 
   return (
-    <Shell tab="admin" wide>
-      <ToastProvider>
-        <section>
-          <h1>운영</h1>
-          <nav className="tabs" aria-label="운영 메뉴">
-            {TABS.map((k) => (
-              <Link key={k} href={`/admin?tab=${k}`} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>
-                {labels[k]}
-              </Link>
-            ))}
-          </nav>
-        </section>
-        <section>{body}</section>
-      </ToastProvider>
-    </Shell>
+    <ToastProvider>
+      <section>
+        <h1>운영</h1>
+        <AdminMenu tab={tab} />
+      </section>
+      <section>{body}</section>
+    </ToastProvider>
   );
 }
 
