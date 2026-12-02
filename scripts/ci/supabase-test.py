@@ -8,11 +8,15 @@ import subprocess
 import tempfile
 import uuid
 
+from supabase_cleanup import cleanup
+
 repo = Path(__file__).resolve().parents[2]
 scratch = Path(os.environ.get('CI_SCRATCH', os.environ['TMPDIR'])).resolve()
 work = Path(tempfile.mkdtemp(prefix='baf-db-', dir=scratch))
 project = f'baf-ci-{uuid.uuid4().hex[:16]}'
 stage = f'ITEM168-{project}'
+# Persist identity before any container/network/volume can be created.
+(scratch / 'baf-db-state.json').write_text(json.dumps({'stage': stage}))
 env = os.environ.copy()
 env.update(BAF_CI_STAGE=stage, PATH=f'{repo / "scripts/ci"}:{env["PATH"]}')
 cli = str(repo / 'node_modules/.bin/supabase')
@@ -65,12 +69,4 @@ finally:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
     except subprocess.TimeoutExpired:
         print('Scoped stop timed out; applying exact ownership-stage cleanup', flush=True)
-    # Each deletion is restricted to the exact unique ownership stage, including partial starts.
-    for kind in ['container', 'volume', 'network']:
-        ids = subprocess.check_output([guard, kind, 'ls', '-q', '--filter', f'label=toaster.stage={stage}',
-                                       '--filter', 'label=toaster.owner=baf-share',
-                                       *(['-a'] if kind == 'container' else [])], env=env, text=True).split()
-        for resource in ids:
-            call(guard, kind, 'rm', *(['-f'] if kind == 'container' else []), resource,
-                 stdout=subprocess.DEVNULL)
-    print(f'Cleaned only {stage}; scratch retained until runner temp cleanup: {work}', flush=True)
+    cleanup(scratch)

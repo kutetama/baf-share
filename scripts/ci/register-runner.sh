@@ -12,15 +12,19 @@ if [ "${1:-}" != --apply-after-item149 ]; then
     'registers a NEW repository runner, connects EXISTING hooks/guard, and installs a user service.'
   exit 0
 fi
-[ "$(hostname)" = test2 ] && [ "$(id -un)" = minds ]
+[ "$(hostname)" = test2 ] || { echo "Wrong host" >&2; exit 1; }
+[ "$(id -un)" = minds ] || { echo "Wrong user" >&2; exit 1; }
 root_pct=$(df --output=pcent / | tail -1 | tr -dc '0-9')
 data_free=$(df -B1 --output=avail /data | tail -1 | tr -d ' ')
-[ "$root_pct" -lt 90 ] && [ "$data_free" -ge 21474836480 ]
+[[ "$root_pct" =~ ^[0-9]+$ && "$data_free" =~ ^[0-9]+$ ]] || { echo "Invalid disk measurement" >&2; exit 1; }
+[ "$root_pct" -lt 90 ] || { echo "Root disk stop threshold" >&2; exit 1; }
+[ "$data_free" -ge 21474836480 ] || { echo "/data disk stop threshold" >&2; exit 1; }
 base=/data/actions-runner
 runner="$base/$repo"
 unit="$HOME/.config/systemd/user/gh-runner-$repo.service"
 # No --replace, overwrites, updates to other runners, or changes to the global lock.
-[ ! -e "$runner" ] && [ ! -e "$unit" ]
+[ ! -e "$runner" ] || { echo "Runner already exists" >&2; exit 1; }
+[ ! -e "$unit" ] || { echo "Service already exists" >&2; exit 1; }
 for path in "$base/hooks/job-started.sh" "$base/hooks/job-completed.sh" "$base/guard/bin/docker" "$base/guard/snapshot.sh"; do
   test -x "$path"
 done
