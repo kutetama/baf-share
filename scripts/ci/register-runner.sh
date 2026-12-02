@@ -41,7 +41,7 @@ cd "$runner"
 # Never print or persist the registration token; do not run this script with shell tracing.
 set +x
 token=$(gh api --method POST "repos/kutetama/$repo/actions/runners/registration-token" --jq .token)
-./config.sh --unattended --url "https://github.com/kutetama/$repo" --token "$token" \
+ACTIONS_RUNNER_INPUT_TOKEN="$token" ./config.sh --unattended --url "https://github.com/kutetama/$repo" \
   --name "a5000-31-$repo" --labels a5000-31 --work _work
 unset token
 cat >> .env <<'ENV'

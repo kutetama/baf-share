@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import sys
 import uuid
 
 from supabase_cleanup import cleanup
@@ -55,18 +56,24 @@ try:
              'studio,imgproxy,mailpit,postgres-meta,realtime,edge-runtime,logflare,vector,supavisor',
              stdout=log, stderr=subprocess.STDOUT, timeout=600)
     status = json.loads(subprocess.check_output([cli, '--workdir', str(work), 'status', '-o', 'json'], env=env, stderr=subprocess.DEVNULL))
-    values = {'NEXT_PUBLIC_SUPABASE_URL': status['API_URL'],
-              'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY': status.get('PUBLISHABLE_KEY') or status['ANON_KEY'],
-              'SUPABASE_SECRET_KEY': status.get('SECRET_KEY') or status['SERVICE_ROLE_KEY']}
+    values = {'NEXT_PUBLIC_SUPABASE_URL': status.get('API_URL'),
+              'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY': status.get('PUBLISHABLE_KEY') or status.get('ANON_KEY'),
+              'SUPABASE_SECRET_KEY': status.get('SECRET_KEY') or status.get('SERVICE_ROLE_KEY')}
     if not all(values.values()):
         raise RuntimeError('Local Supabase status did not supply all three test settings')
     env.update(values)
     call('npm', 'run', 'test:db', cwd=repo, timeout=300)
 finally:
+    original_error = sys.exc_info()[1]
     # The generated config selects only our unique project; no backups are retained.
     try:
         subprocess.run([cli, '--workdir', str(work), 'stop', '--no-backup'], env=env,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
     except subprocess.TimeoutExpired:
         print('Scoped stop timed out; applying exact ownership-stage cleanup', flush=True)
-    cleanup(scratch)
+    try:
+        cleanup(scratch)
+    except Exception:
+        if original_error is None:
+            raise
+        print('Scoped cleanup failed after the test error; the always step will retry', file=sys.stderr)
