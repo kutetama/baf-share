@@ -1,49 +1,113 @@
 name: CI
-
 on:
   pull_request:
   push:
     branches: [main]
-
+  workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
-
 jobs:
   app:
-    name: typecheck · lint · unit · build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Repository runners still share one host; the installed job hooks own the global lock.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, a5000-31]
+    # Includes the wait for the shared job-started hook (180-minute stale-lock limit).
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Verify Docker guard and prepare isolated scratch
+        working-directory: ${{ runner.temp }}
+        run: |
+          test "$(command -v docker)" = /data/actions-runner/guard/bin/docker
+          case "$GITHUB_WORKSPACE" in
+            /data/actions-runner/baf-share/_work/baf-share/baf-share) ;;
+            *) echo 'Unexpected workspace; refusing cleanup' >&2; exit 1 ;;
+          esac
+          scratch="$RUNNER_TEMP/item168-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          mkdir -p "$scratch/tmp" "$scratch/npm" "$scratch/pnpm" "$scratch/pip"
+          {
+            echo "CI_SCRATCH=$scratch"
+            echo "TMPDIR=$scratch/tmp"
+            echo "npm_config_cache=$scratch/npm"
+            echo "PNPM_STORE_DIR=$scratch/pnpm"
+            echo "PIP_CACHE_DIR=$scratch/pip"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          node-version: 24
-          cache: npm
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.19.0"
       - run: npm ci
-      - run: npm run typecheck
+      - run: npx next typegen && npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
         env:
-          # 빌드는 키 값 자체가 필요 없다 (모든 화면이 요청 시 렌더)
           NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
-
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Clean job checkout
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          # Only this repository's checked-out job tree, never the runner tools/hooks or siblings.
+          case "$GITHUB_WORKSPACE" in
+            /data/actions-runner/baf-share/_work/baf-share/baf-share)
+              if test -d "$GITHUB_WORKSPACE/.git"; then git -C "$GITHUB_WORKSPACE" clean -ffdx; fi ;;
+            *) echo 'Unexpected workspace; refusing cleanup' >&2; exit 1 ;;
+          esac
+          # The runner owns deletion of RUNNER_TEMP after the job (including scratch and caches).
   db:
-    name: migrations · RLS tests (local Supabase)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Repository runners still share one host; the installed job hooks own the global lock.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, a5000-31]
+    # Includes the wait for the shared job-started hook (180-minute stale-lock limit).
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Verify Docker guard and prepare isolated scratch
+        working-directory: ${{ runner.temp }}
+        run: |
+          test "$(command -v docker)" = /data/actions-runner/guard/bin/docker
+          case "$GITHUB_WORKSPACE" in
+            /data/actions-runner/baf-share/_work/baf-share/baf-share) ;;
+            *) echo 'Unexpected workspace; refusing cleanup' >&2; exit 1 ;;
+          esac
+          scratch="$RUNNER_TEMP/item168-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          mkdir -p "$scratch/tmp" "$scratch/npm" "$scratch/pnpm" "$scratch/pip"
+          {
+            echo "CI_SCRATCH=$scratch"
+            echo "TMPDIR=$scratch/tmp"
+            echo "npm_config_cache=$scratch/npm"
+            echo "PNPM_STORE_DIR=$scratch/pnpm"
+            echo "PIP_CACHE_DIR=$scratch/pip"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          node-version: 24
-          cache: npm
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.19.0"
       - run: npm ci
-      - name: Start local Supabase (DB · Auth · Storage · REST only)
-        run: npx supabase start -x studio,imgproxy,mailpit,postgres-meta,realtime,edge-runtime,logflare,vector,supavisor
-      - run: npm run env:local
-      - run: npm run test:db
-      - if: always()
-        run: npx supabase stop --no-backup
+      - name: Isolated Supabase migrations and RLS tests
+        run: python3 scripts/ci/supabase-test.py
+      - name: Clean isolated Supabase after cancellation or failure
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          if test -n "${CI_SCRATCH:-}" && test -f "$GITHUB_WORKSPACE/scripts/ci/supabase_cleanup.py"; then
+            python3 "$GITHUB_WORKSPACE/scripts/ci/supabase_cleanup.py" "$CI_SCRATCH"
+          fi
+      - name: Clean job checkout
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: |
+          # Only this repository's checked-out job tree, never the runner tools/hooks or siblings.
+          case "$GITHUB_WORKSPACE" in
+            /data/actions-runner/baf-share/_work/baf-share/baf-share)
+              if test -d "$GITHUB_WORKSPACE/.git"; then git -C "$GITHUB_WORKSPACE" clean -ffdx; fi ;;
+            *) echo 'Unexpected workspace; refusing cleanup' >&2; exit 1 ;;
+          esac
+          # The runner owns deletion of RUNNER_TEMP after the job (including scratch and caches).
